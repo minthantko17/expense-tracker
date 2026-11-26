@@ -32,4 +32,10 @@ type Input struct {
 	Note   string `json:"note"`
 }
 
+type Summary struct {
+	TotalIncome  int64 `json:"total_income"`
+	TotalExpense int64 `json:"total_expense"`
+	Balance      int64 `json:"balance"`
+}
+
 var ErrNotFound = errors.New("transaction not found")

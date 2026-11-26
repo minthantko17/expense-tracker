@@ -23,6 +23,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /transactions/{id}", h.get)
 	mux.HandleFunc("PUT /transactions/{id}", h.update)
 	mux.HandleFunc("DELETE /transactions/{id}", h.delete)
+	mux.HandleFunc("GET /transactions/summary", h.summary)
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +93,15 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) summary(w http.ResponseWriter, r *http.Request) {
+	summary, err := h.svc.Summary(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, summary)
 }
 
 // helpers

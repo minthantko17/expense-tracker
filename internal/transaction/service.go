@@ -12,6 +12,7 @@ type repository interface {
 	GetByID(ctx context.Context, id int64) (Transaction, error)
 	Update(ctx context.Context, id int64, in Input) (Transaction, error)
 	Delete(ctx context.Context, id int64) error
+	Summary(ctx context.Context) (Summary, error)
 }
 
 type ValidationError struct {
@@ -56,6 +57,15 @@ func (s *Service) Update(ctx context.Context, id int64, in Input) (Transaction, 
 
 func (s *Service) Delete(ctx context.Context, id int64) error {
 	return s.repo.Delete(ctx, id)
+}
+
+func (s *Service) Summary(ctx context.Context) (Summary, error) {
+	summary, err := s.repo.Summary(ctx)
+	if err != nil {
+		return Summary{}, err
+	}
+	summary.Balance = summary.TotalIncome - summary.TotalExpense
+	return summary, nil
 }
 
 // validateinput

@@ -108,3 +108,18 @@ func (r *Repository) Delete(ctx context.Context, id int64) error {
 	}
 	return nil
 }
+
+func (r *Repository) Summary(ctx context.Context) (Summary, error) {
+	var summary Summary
+	err := r.db.QueryRowContext(
+		ctx,
+		`SELECT
+    CAST(COALESCE(SUM(CASE WHEN type = 'income'  THEN amount END), 0) AS SIGNED),
+		CAST(COALESCE(SUM(CASE WHEN type = 'expense' THEN amount END), 0) AS SIGNED)
+		FROM transactions`,
+	).Scan(&summary.TotalIncome, &summary.TotalExpense)
+	if err != nil {
+		return Summary{}, err
+	}
+	return summary, nil
+}
