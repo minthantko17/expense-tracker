@@ -40,7 +40,10 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
-	items, err := h.svc.List(r.Context())
+	filter := ListFilter{
+		Type: Type(r.URL.Query().Get("type")), // like type casting
+	}
+	items, err := h.svc.List(r.Context(), filter)
 	if err != nil {
 		writeError(w, err)
 		return

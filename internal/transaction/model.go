@@ -38,4 +38,8 @@ type Summary struct {
 	Balance      int64 `json:"balance"`
 }
 
+type ListFilter struct {
+	Type Type
+}
+
 var ErrNotFound = errors.New("transaction not found")

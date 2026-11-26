@@ -31,12 +31,16 @@ func (r *Repository) Create(ctx context.Context, in Input) (Transaction, error) 
 	return r.GetByID(ctx, id)
 }
 
-func (r *Repository) List(ctx context.Context) ([]Transaction, error) {
-	rows, err := r.db.QueryContext(
-		ctx,
-		`SELECT id, title, amount, type, note, created_at FROM
-		transactions ORDER BY created_at DESC, id DESC`,
-	)
+func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Transaction, error) {
+	query := `SELECT id, title, amount, type, note, created_at FROM transactions`
+	args := []any{}
+	if filter.Type != "" {
+		query += ` WHERE type = ?`
+		args = append(args, filter.Type)
+	}
+	query += ` ORDER BY created_at DESC, id DESC`
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -8,7 +8,7 @@ import (
 
 type repository interface {
 	Create(ctx context.Context, in Input) (Transaction, error)
-	List(ctx context.Context) ([]Transaction, error)
+	List(ctx context.Context, filter ListFilter) ([]Transaction, error)
 	GetByID(ctx context.Context, id int64) (Transaction, error)
 	Update(ctx context.Context, id int64, in Input) (Transaction, error)
 	Delete(ctx context.Context, id int64) error
@@ -39,8 +39,11 @@ func (s *Service) Create(ctx context.Context, in Input) (Transaction, error) {
 	return s.repo.Create(ctx, in)
 }
 
-func (s *Service) List(ctx context.Context) ([]Transaction, error) {
-	return s.repo.List(ctx)
+func (s *Service) List(ctx context.Context, filter ListFilter) ([]Transaction, error) {
+	if filter.Type != "" && !filter.Type.IsValid() {
+		return nil, &ValidationError{"type must be 'income' or 'expense'"}
+	}
+	return s.repo.List(ctx, filter)
 }
 
 func (s *Service) GetByID(ctx context.Context, id int64) (Transaction, error) {
