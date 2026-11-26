@@ -1,0 +1,8 @@
+CREATE TABLE transactions (
+  id    BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(255) NOT NULL,
+  amount BIGINT NOT NULL CHECK (amount > 0),  -- cents: 1234 = 12.34
+  type  ENUM('income', 'expense') NOT NULL,
+  note VARCHAR(255) NOT NULL DEFAULT '',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
