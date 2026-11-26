@@ -1,0 +1,257 @@
+openapi: 3.0.3
+info:
+  title: Expense Tracker API
+  description: Small CRUD API for tracking income and expenses. Amounts are integer cents (1234 = 12.34).
+  version: 1.0.0
+
+servers:
+  - url: /
+
+tags:
+  - name: transactions
+  - name: system
+
+paths:
+  /health:
+    get:
+      tags: [system]
+      summary: Server and database health check
+      responses:
+        "200":
+          description: Server and database are up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        "503":
+          description: Database unreachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /transactions:
+    get:
+      tags: [transactions]
+      summary: List transactions (newest first)
+      parameters:
+        - name: type
+          in: query
+          required: false
+          description: Only return this type. Omit (or leave empty) for all.
+          schema:
+            $ref: "#/components/schemas/TransactionType"
+      responses:
+        "200":
+          description: List of transactions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [transactions]
+      summary: Create a transaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransactionInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /transactions/summary:
+    get:
+      tags: [transactions]
+      summary: Total income, total expense and balance
+      responses:
+        "200":
+          description: Totals in cents. Balance = income - expense (can be negative).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Summary"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /transactions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+        example: 1
+    get:
+      tags: [transactions]
+      summary: Get one transaction
+      responses:
+        "200":
+          description: The transaction
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [transactions]
+      summary: Replace a transaction (all fields)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransactionInput"
+      responses:
+        "200":
+          description: The updated transaction
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [transactions]
+      summary: Delete a transaction
+      responses:
+        "204":
+          description: Deleted (no body)
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  schemas:
+    TransactionType:
+      type: string
+      enum: [income, expense]
+
+    TransactionInput:
+      type: object
+      required: [title, amount, type]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Lunch
+        amount:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Amount in cents (1250 = 12.50)
+          example: 1250
+        type:
+          $ref: "#/components/schemas/TransactionType"
+        note:
+          type: string
+          maxLength: 255
+          example: noodles
+
+    Transaction:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        title:
+          type: string
+          example: Lunch
+        amount:
+          type: integer
+          format: int64
+          example: 1250
+        type:
+          $ref: "#/components/schemas/TransactionType"
+        note:
+          type: string
+          example: noodles
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-11-26T03:41:48Z"
+
+    Summary:
+      type: object
+      properties:
+        total_income:
+          type: integer
+          format: int64
+          example: 650000
+        total_expense:
+          type: integer
+          format: int64
+          example: 203250
+        balance:
+          type: integer
+          format: int64
+          example: 446750
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          example: something went wrong
+
+  responses:
+    BadRequest:
+      description: Invalid input (bad id, bad JSON, or a validation rule failed)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: title is required
+    NotFound:
+      description: Transaction not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: transaction not found
+    InternalError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: internal server error
