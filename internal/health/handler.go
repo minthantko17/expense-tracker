@@ -26,6 +26,7 @@ func (h *Handler) check(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.db.PingContext(ctx); err != nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "Database can't be reached.")
+		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
