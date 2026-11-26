@@ -6,6 +6,7 @@ import (
 	"expense-tracker/internal/config"
 	"expense-tracker/internal/database"
 	"expense-tracker/internal/health"
+	"expense-tracker/internal/transaction"
 	"log"
 	"net/http"
 	"os/signal"
@@ -24,6 +25,11 @@ func main() {
 
 	mux := http.NewServeMux()
 	health.NewHandler(db).RegisterRoutes(mux)
+
+	transactionRepo := transaction.NewRepository(db)
+	transactionSvc := transaction.NewService(transactionRepo)
+	transactionHandler := transaction.NewHandler(transactionSvc)
+	transactionHandler.RegisterRoutes(mux)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.AppPort,

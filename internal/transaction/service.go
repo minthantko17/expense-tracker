@@ -2,6 +2,8 @@ package transaction
 
 import (
 	"context"
+	"strings"
+	"unicode/utf8"
 )
 
 type repository interface {
@@ -29,6 +31,10 @@ func NewService(repo repository) *Service {
 }
 
 func (s *Service) Create(ctx context.Context, in Input) (Transaction, error) {
+	in, err := validate(in)
+	if err != nil {
+		return Transaction{}, err
+	}
 	return s.repo.Create(ctx, in)
 }
 
@@ -41,9 +47,33 @@ func (s *Service) GetByID(ctx context.Context, id int64) (Transaction, error) {
 }
 
 func (s *Service) Update(ctx context.Context, id int64, in Input) (Transaction, error) {
+	in, err := validate(in)
+	if err != nil {
+		return Transaction{}, err
+	}
 	return s.repo.Update(ctx, id, in)
 }
 
 func (s *Service) Delete(ctx context.Context, id int64) error {
 	return s.repo.Delete(ctx, id)
+}
+
+// validateinput
+func validate(in Input) (Input, error) {
+	in.Title = strings.TrimSpace(in.Title)
+	in.Note = strings.TrimSpace(in.Note)
+
+	switch {
+	case in.Title == "":
+		return in, &ValidationError{"title is required"}
+	case utf8.RuneCountInString(in.Title) > 255: // utf8.RuneCountInString counts characters, len() counts bytes
+		return in, &ValidationError{"title must be at most 255 characters"}
+	case in.Amount <= 0:
+		return in, &ValidationError{"amount must be greater than 0"}
+	case !in.Type.IsValid():
+		return in, &ValidationError{"type must be 'income' or 'expense'"}
+	case utf8.RuneCountInString(in.Note) > 255:
+		return in, &ValidationError{"note must be at most 255 characters"}
+	}
+	return in, nil
 }
