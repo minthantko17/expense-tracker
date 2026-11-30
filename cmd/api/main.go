@@ -14,6 +14,7 @@ import (
 	"expense-tracker/internal/domain/datasources"
 	"expense-tracker/internal/domain/repositories"
 	"expense-tracker/internal/health"
+	"expense-tracker/internal/src/middlewares"
 	"expense-tracker/internal/src/services"
 	"expense-tracker/internal/transaction"
 )
@@ -38,7 +39,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.AppPort,
-		Handler:           mux,
+		Handler:           middlewares.Logger(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
