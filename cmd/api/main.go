@@ -3,39 +3,35 @@ package main
 import (
 	"context"
 	"errors"
-	"expense-tracker/internal/config"
-	"expense-tracker/internal/database"
-	"expense-tracker/internal/docs"
-	"expense-tracker/internal/health"
-	"expense-tracker/internal/transaction"
 	"log"
 	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"expense-tracker/internal/configuration"
+	"expense-tracker/internal/domain/datasources"
+	"expense-tracker/internal/domain/repositories"
+	"expense-tracker/internal/src/gateways"
+	"expense-tracker/internal/src/services"
 )
 
 func main() {
-	cfg := config.Load()
-	db, err := database.Connect(cfg.DSN())
+	cfg := configuration.Load()
+	db, err := datasources.Connect(cfg.DSN())
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer db.Close()
-	log.Println("Connected to databse")
+	log.Println("Connected to database")
 
-	mux := http.NewServeMux()
-	health.NewHandler(db).RegisterRoutes(mux)
-	docs.NewHandler().RegisterRoutes(mux)
-
-	transactionRepo := transaction.NewRepository(db)
-	transactionSvc := transaction.NewService(transactionRepo)
-	transactionHandler := transaction.NewHandler(transactionSvc)
-	transactionHandler.RegisterRoutes(mux)
+	transactionRepo := repositories.NewTransactionRepository(db)
+	transactionSvc := services.NewTransactionService(transactionRepo)
+	gateway := gateways.NewGateway(db, transactionSvc)
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.AppPort,
-		Handler:           mux,
+		Addr:              ":" + cfg.AppPort, //because format is like :8080
+		Handler:           gateway.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

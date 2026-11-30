@@ -1,37 +1,38 @@
-package transaction
+package repositories
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+	"expense-tracker/internal/domain/entities"
 )
 
-type Repository struct {
+type TransactionRepository struct {
 	db *sql.DB
 }
 
-func NewRepository(db *sql.DB) *Repository {
-	return &Repository{db: db}
+func NewTransactionRepository(db *sql.DB) *TransactionRepository {
+	return &TransactionRepository{db: db}
 }
 
-func (r *Repository) Create(ctx context.Context, in Input) (Transaction, error) {
+func (r *TransactionRepository) Create(ctx context.Context, in entities.Input) (entities.Transaction, error) {
 	res, err := r.db.ExecContext(
 		ctx,
 		`INSERT INTO transactions (title, amount, type, note) VALUES (?, ?, ?, ?)`,
 		in.Title, in.Amount, in.Type, in.Note,
 	)
 	if err != nil {
-		return Transaction{}, err
+		return entities.Transaction{}, err
 	}
 
 	id, err := res.LastInsertId()
 	if err != nil {
-		return Transaction{}, err
+		return entities.Transaction{}, err
 	}
 	return r.GetByID(ctx, id)
 }
 
-func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Transaction, error) {
+func (r *TransactionRepository) List(ctx context.Context, filter entities.ListFilter) ([]entities.Transaction, error) {
 	query := `SELECT id, title, amount, type, note, created_at FROM transactions`
 	args := []any{}
 	if filter.Type != "" {
@@ -46,9 +47,9 @@ func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Transaction
 	}
 	defer rows.Close()
 
-	items := []Transaction{}
+	items := []entities.Transaction{}
 	for rows.Next() {
-		var t Transaction
+		var t entities.Transaction
 		if err := rows.Scan(&t.ID, &t.Title, &t.Amount, &t.Type, &t.Note, &t.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -61,8 +62,8 @@ func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Transaction
 	return items, nil
 }
 
-func (r *Repository) GetByID(ctx context.Context, id int64) (Transaction, error) {
-	var t Transaction
+func (r *TransactionRepository) GetByID(ctx context.Context, id int64) (entities.Transaction, error) {
+	var t entities.Transaction
 	err := r.db.QueryRowContext(
 		ctx,
 		`SELECT id, title, amount, type, note, created_at FROM
@@ -71,15 +72,15 @@ func (r *Repository) GetByID(ctx context.Context, id int64) (Transaction, error)
 	).Scan(&t.ID, &t.Title, &t.Amount, &t.Type, &t.Note, &t.CreatedAt)
 
 	if errors.Is(err, sql.ErrNoRows) {
-		return Transaction{}, ErrNotFound
+		return entities.Transaction{}, entities.ErrNotFound
 	}
 	if err != nil {
-		return Transaction{}, err
+		return entities.Transaction{}, err
 	}
 	return t, nil
 }
 
-func (r *Repository) Update(ctx context.Context, id int64, in Input) (Transaction, error) {
+func (r *TransactionRepository) Update(ctx context.Context, id int64, in entities.Input) (entities.Transaction, error) {
 	_, err := r.db.ExecContext(
 		ctx,
 		`UPDATE transactions 
@@ -87,13 +88,13 @@ func (r *Repository) Update(ctx context.Context, id int64, in Input) (Transactio
 		in.Title, in.Amount, in.Type, in.Note, id,
 	)
 	if err != nil {
-		return Transaction{}, err
+		return entities.Transaction{}, err
 	}
 
 	return r.GetByID(ctx, id)
 }
 
-func (r *Repository) Delete(ctx context.Context, id int64) error {
+func (r *TransactionRepository) Delete(ctx context.Context, id int64) error {
 	res, err := r.db.ExecContext(
 		ctx,
 		`DELETE FROM transactions WHERE id = ?`,
@@ -108,13 +109,13 @@ func (r *Repository) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	if n == 0 {
-		return ErrNotFound
+		return entities.ErrNotFound
 	}
 	return nil
 }
 
-func (r *Repository) Summary(ctx context.Context) (Summary, error) {
-	var summary Summary
+func (r *TransactionRepository) Summary(ctx context.Context) (entities.Summary, error) {
+	var summary entities.Summary
 	err := r.db.QueryRowContext(
 		ctx,
 		`SELECT
@@ -123,7 +124,7 @@ func (r *Repository) Summary(ctx context.Context) (Summary, error) {
 		FROM transactions`,
 	).Scan(&summary.TotalIncome, &summary.TotalExpense)
 	if err != nil {
-		return Summary{}, err
+		return entities.Summary{}, err
 	}
 	return summary, nil
 }

@@ -1,9 +1,6 @@
-package transaction
+package entities
 
-import (
-	"errors"
-	"time"
-)
+import "time"
 
 type Type string
 
@@ -41,5 +38,3 @@ type Summary struct {
 type ListFilter struct {
 	Type Type
 }
-
-var ErrNotFound = errors.New("transaction not found")
