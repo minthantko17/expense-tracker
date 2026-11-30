@@ -3,6 +3,7 @@ package transaction
 import (
 	"encoding/json"
 	"errors"
+	"expense-tracker/internal/domain/entities"
 	"expense-tracker/internal/httpx"
 	"log"
 	"net/http"
@@ -40,8 +41,8 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
-	filter := ListFilter{
-		Type: Type(r.URL.Query().Get("type")), // like type casting
+	filter := entities.ListFilter{
+		Type: entities.Type(r.URL.Query().Get("type")), // like type casting
 	}
 	items, err := h.svc.List(r.Context(), filter)
 	if err != nil {
@@ -117,22 +118,22 @@ func parseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-func decodeInput(w http.ResponseWriter, r *http.Request) (Input, bool) {
-	var in Input
+func decodeInput(w http.ResponseWriter, r *http.Request) (entities.Input, bool) {
+	var in entities.Input
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&in); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid json body")
-		return Input{}, false
+		return entities.Input{}, false
 	}
 	return in, true
 }
 
 // convert to http errors
 func writeError(w http.ResponseWriter, err error) {
-	var validationError *ValidationError
+	var validationError *entities.ValidationError
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, entities.ErrNotFound):
 		httpx.Error(w, http.StatusNotFound, "transaction not found")
 	case errors.As(err, &validationError):
 		httpx.Error(w, http.StatusBadRequest, validationError.Message)
