@@ -1,4 +1,4 @@
-package transaction
+package repositories
 
 import (
 	"context"
@@ -7,15 +7,15 @@ import (
 	"expense-tracker/internal/domain/entities"
 )
 
-type Repository struct {
+type TransactionRepository struct {
 	db *sql.DB
 }
 
-func NewRepository(db *sql.DB) *Repository {
-	return &Repository{db: db}
+func NewTransactionRepository(db *sql.DB) *TransactionRepository {
+	return &TransactionRepository{db: db}
 }
 
-func (r *Repository) Create(ctx context.Context, in entities.Input) (entities.Transaction, error) {
+func (r *TransactionRepository) Create(ctx context.Context, in entities.Input) (entities.Transaction, error) {
 	res, err := r.db.ExecContext(
 		ctx,
 		`INSERT INTO transactions (title, amount, type, note) VALUES (?, ?, ?, ?)`,
@@ -32,7 +32,7 @@ func (r *Repository) Create(ctx context.Context, in entities.Input) (entities.Tr
 	return r.GetByID(ctx, id)
 }
 
-func (r *Repository) List(ctx context.Context, filter entities.ListFilter) ([]entities.Transaction, error) {
+func (r *TransactionRepository) List(ctx context.Context, filter entities.ListFilter) ([]entities.Transaction, error) {
 	query := `SELECT id, title, amount, type, note, created_at FROM transactions`
 	args := []any{}
 	if filter.Type != "" {
@@ -62,7 +62,7 @@ func (r *Repository) List(ctx context.Context, filter entities.ListFilter) ([]en
 	return items, nil
 }
 
-func (r *Repository) GetByID(ctx context.Context, id int64) (entities.Transaction, error) {
+func (r *TransactionRepository) GetByID(ctx context.Context, id int64) (entities.Transaction, error) {
 	var t entities.Transaction
 	err := r.db.QueryRowContext(
 		ctx,
@@ -80,7 +80,7 @@ func (r *Repository) GetByID(ctx context.Context, id int64) (entities.Transactio
 	return t, nil
 }
 
-func (r *Repository) Update(ctx context.Context, id int64, in entities.Input) (entities.Transaction, error) {
+func (r *TransactionRepository) Update(ctx context.Context, id int64, in entities.Input) (entities.Transaction, error) {
 	_, err := r.db.ExecContext(
 		ctx,
 		`UPDATE transactions 
@@ -94,7 +94,7 @@ func (r *Repository) Update(ctx context.Context, id int64, in entities.Input) (e
 	return r.GetByID(ctx, id)
 }
 
-func (r *Repository) Delete(ctx context.Context, id int64) error {
+func (r *TransactionRepository) Delete(ctx context.Context, id int64) error {
 	res, err := r.db.ExecContext(
 		ctx,
 		`DELETE FROM transactions WHERE id = ?`,
@@ -114,7 +114,7 @@ func (r *Repository) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
-func (r *Repository) Summary(ctx context.Context) (entities.Summary, error) {
+func (r *TransactionRepository) Summary(ctx context.Context) (entities.Summary, error) {
 	var summary entities.Summary
 	err := r.db.QueryRowContext(
 		ctx,

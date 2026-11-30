@@ -3,16 +3,18 @@ package main
 import (
 	"context"
 	"errors"
-	"expense-tracker/internal/configuration"
-	"expense-tracker/internal/docs"
-	"expense-tracker/internal/domain/datasources"
-	"expense-tracker/internal/health"
-	"expense-tracker/internal/transaction"
 	"log"
 	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"expense-tracker/internal/configuration"
+	"expense-tracker/internal/docs"
+	"expense-tracker/internal/domain/datasources"
+	"expense-tracker/internal/domain/repositories"
+	"expense-tracker/internal/health"
+	"expense-tracker/internal/transaction"
 )
 
 func main() {
@@ -28,7 +30,7 @@ func main() {
 	health.NewHandler(db).RegisterRoutes(mux)
 	docs.NewHandler().RegisterRoutes(mux)
 
-	transactionRepo := transaction.NewRepository(db)
+	transactionRepo := repositories.NewTransactionRepository(db)
 	transactionSvc := transaction.NewService(transactionRepo)
 	transactionHandler := transaction.NewHandler(transactionSvc)
 	transactionHandler.RegisterRoutes(mux)
