@@ -3,18 +3,20 @@ package transaction
 import (
 	"encoding/json"
 	"errors"
-	"expense-tracker/internal/domain/entities"
-	"expense-tracker/internal/httpx"
 	"log"
 	"net/http"
 	"strconv"
+
+	"expense-tracker/internal/domain/entities"
+	"expense-tracker/internal/httpx"
+	"expense-tracker/internal/src/services"
 )
 
 type Handler struct {
-	svc *Service
+	svc *services.TransactionService
 }
 
-func NewHandler(svc *Service) *Handler {
+func NewHandler(svc *services.TransactionService) *Handler {
 	return &Handler{svc: svc}
 }
 

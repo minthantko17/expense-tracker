@@ -14,6 +14,7 @@ import (
 	"expense-tracker/internal/domain/datasources"
 	"expense-tracker/internal/domain/repositories"
 	"expense-tracker/internal/health"
+	"expense-tracker/internal/src/services"
 	"expense-tracker/internal/transaction"
 )
 
@@ -31,7 +32,7 @@ func main() {
 	docs.NewHandler().RegisterRoutes(mux)
 
 	transactionRepo := repositories.NewTransactionRepository(db)
-	transactionSvc := transaction.NewService(transactionRepo)
+	transactionSvc := services.NewTransactionService(transactionRepo)
 	transactionHandler := transaction.NewHandler(transactionSvc)
 	transactionHandler.RegisterRoutes(mux)
 

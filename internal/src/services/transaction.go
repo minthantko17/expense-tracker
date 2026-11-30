@@ -1,4 +1,4 @@
-package transaction
+package services
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"expense-tracker/internal/domain/entities"
 )
 
-type repository interface {
+type transactionRepository interface {
 	Create(ctx context.Context, in entities.Input) (entities.Transaction, error)
 	List(ctx context.Context, filter entities.ListFilter) ([]entities.Transaction, error)
 	GetByID(ctx context.Context, id int64) (entities.Transaction, error)
@@ -17,15 +17,15 @@ type repository interface {
 	Summary(ctx context.Context) (entities.Summary, error)
 }
 
-type Service struct {
-	repo repository
+type TransactionService struct {
+	repo transactionRepository
 }
 
-func NewService(repo repository) *Service {
-	return &Service{repo: repo}
+func NewTransactionService(repo transactionRepository) *TransactionService {
+	return &TransactionService{repo: repo}
 }
 
-func (s *Service) Create(ctx context.Context, in entities.Input) (entities.Transaction, error) {
+func (s *TransactionService) Create(ctx context.Context, in entities.Input) (entities.Transaction, error) {
 	in, err := validate(in)
 	if err != nil {
 		return entities.Transaction{}, err
@@ -33,18 +33,18 @@ func (s *Service) Create(ctx context.Context, in entities.Input) (entities.Trans
 	return s.repo.Create(ctx, in)
 }
 
-func (s *Service) List(ctx context.Context, filter entities.ListFilter) ([]entities.Transaction, error) {
+func (s *TransactionService) List(ctx context.Context, filter entities.ListFilter) ([]entities.Transaction, error) {
 	if filter.Type != "" && !filter.Type.IsValid() {
 		return nil, &entities.ValidationError{Message: "type must be 'income' or 'expense'"}
 	}
 	return s.repo.List(ctx, filter)
 }
 
-func (s *Service) GetByID(ctx context.Context, id int64) (entities.Transaction, error) {
+func (s *TransactionService) GetByID(ctx context.Context, id int64) (entities.Transaction, error) {
 	return s.repo.GetByID(ctx, id)
 }
 
-func (s *Service) Update(ctx context.Context, id int64, in entities.Input) (entities.Transaction, error) {
+func (s *TransactionService) Update(ctx context.Context, id int64, in entities.Input) (entities.Transaction, error) {
 	in, err := validate(in)
 	if err != nil {
 		return entities.Transaction{}, err
@@ -52,11 +52,11 @@ func (s *Service) Update(ctx context.Context, id int64, in entities.Input) (enti
 	return s.repo.Update(ctx, id, in)
 }
 
-func (s *Service) Delete(ctx context.Context, id int64) error {
+func (s *TransactionService) Delete(ctx context.Context, id int64) error {
 	return s.repo.Delete(ctx, id)
 }
 
-func (s *Service) Summary(ctx context.Context) (entities.Summary, error) {
+func (s *TransactionService) Summary(ctx context.Context) (entities.Summary, error) {
 	summary, err := s.repo.Summary(ctx)
 	if err != nil {
 		return entities.Summary{}, err
