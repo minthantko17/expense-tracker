@@ -79,25 +79,34 @@ Then open the API docs at <http://localhost:8080/docs>.
 ## Project structure
 
 ```
-cmd/api/            entry point (main.go)
+cmd/api/                       entry point: wiring only (main.go)
+docs/                          openapi.yaml, index.html, docs.go (embeds them)
+migrations/                    SQL that creates the table
 internal/
-  config/           reads environment variables
-  database/         MySQL connection
-  httpx/            JSON response helpers
-  health/           health check endpoint
-  docs/             Swagger UI page and openapi.yaml
-  transaction/      the main feature: model, repository, service, handler
-migrations/         SQL that creates the table
+  configuration/               reads environment variables
+  domain/                      the data side
+    datasources/               MySQL connection
+    entities/                  types and errors (Transaction, Input, Summary, ...)
+    repositories/              SQL only
+  src/                         the application side
+    services/                  business rules (validation, balance)
+    gateways/                  HTTP: routes (route.go) and handlers
+    middlewares/               request logger
+    httpx/                     JSON response helpers
 ```
 
-The `transaction` package is split into layers:
+Each layer only calls the one below it:
 
 ```
-handler (HTTP)  ->  service (rules)  ->  repository (SQL)  ->  MySQL
+gateways (HTTP)  ->  services (rules)  ->  repositories (SQL)  ->  MySQL
 ```
+
+The layers talk through small interfaces declared by the layer that uses them
+(for example, `services` declares what it needs from a repository).
+Only `main.go` knows the concrete types and connects them.
 
 ## API docs
 
-The endpoints are described in `internal/docs/openapi.yaml` and shown with Swagger UI at `/docs`.
+The endpoints are described in `docs/openapi.yaml` and shown with Swagger UI at `/docs`.
 
 If you change an endpoint, update that file and restart the server.
