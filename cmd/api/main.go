@@ -10,13 +10,10 @@ import (
 	"time"
 
 	"expense-tracker/internal/configuration"
-	"expense-tracker/internal/docs"
 	"expense-tracker/internal/domain/datasources"
 	"expense-tracker/internal/domain/repositories"
-	"expense-tracker/internal/health"
-	"expense-tracker/internal/src/middlewares"
+	"expense-tracker/internal/src/gateways"
 	"expense-tracker/internal/src/services"
-	"expense-tracker/internal/transaction"
 )
 
 func main() {
@@ -28,18 +25,13 @@ func main() {
 	defer db.Close()
 	log.Println("Connected to database")
 
-	mux := http.NewServeMux()
-	health.NewHandler(db).RegisterRoutes(mux)
-	docs.NewHandler().RegisterRoutes(mux)
-
 	transactionRepo := repositories.NewTransactionRepository(db)
 	transactionSvc := services.NewTransactionService(transactionRepo)
-	transactionHandler := transaction.NewHandler(transactionSvc)
-	transactionHandler.RegisterRoutes(mux)
+	gateway := gateways.NewGateway(db, transactionSvc)
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.AppPort,
-		Handler:           middlewares.Logger(mux),
+		Addr:              ":" + cfg.AppPort, //because format is like :8080
+		Handler:           gateway.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
