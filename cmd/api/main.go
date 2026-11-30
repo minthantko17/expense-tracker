@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"errors"
-	"expense-tracker/internal/config"
-	"expense-tracker/internal/database"
+	"expense-tracker/internal/configuration"
 	"expense-tracker/internal/docs"
+	"expense-tracker/internal/domain/datasources"
 	"expense-tracker/internal/health"
 	"expense-tracker/internal/transaction"
 	"log"
@@ -16,13 +16,13 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
-	db, err := database.Connect(cfg.DSN())
+	cfg := configuration.Load()
+	db, err := datasources.Connect(cfg.DSN())
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer db.Close()
-	log.Println("Connected to databse")
+	log.Println("Connected to database")
 
 	mux := http.NewServeMux()
 	health.NewHandler(db).RegisterRoutes(mux)
