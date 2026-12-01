@@ -14,3 +14,16 @@ type RefreshToken struct {
 	UserID    int64
 	ExpiresAt time.Time
 }
+
+// Request body for register and login
+type Credentials struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+// Return when login and refresh
+type TokenPair struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int    `json:"expires_in"` // access token lifetime (in seconds)
+}
