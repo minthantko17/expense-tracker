@@ -15,6 +15,13 @@ type transactionService interface {
 	Summary(ctx context.Context) (entities.Summary, error)
 }
 
+type authService interface {
+	Register(ctx context.Context, in entities.Credentials) (entities.User, error)
+	Login(ctx context.Context, in entities.Credentials) (entities.TokenPair, error)
+	Refresh(ctx context.Context, rawToken string) (entities.TokenPair, error)
+	Logout(ctx context.Context, rawToken string) error
+}
+
 type pinger interface {
 	PingContext(ctx context.Context) error
 }
@@ -22,11 +29,13 @@ type pinger interface {
 type Gateway struct {
 	db                 pinger
 	transactionService transactionService
+	authService        authService
 }
 
-func NewGateway(db pinger, ts transactionService) *Gateway {
+func NewGateway(db pinger, as authService, ts transactionService) *Gateway {
 	return &Gateway{
 		db:                 db,
+		authService:        as,
 		transactionService: ts,
 	}
 }

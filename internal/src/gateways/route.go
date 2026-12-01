@@ -13,6 +13,12 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /docs", g.docsUI)
 	mux.HandleFunc("GET /docs/openapi.yaml", g.docsSpec)
 
+	// auth
+	mux.HandleFunc("POST /auth/register", g.register)
+	mux.HandleFunc("POST /auth/login", g.login)
+	mux.HandleFunc("POST /auth/refresh", g.refresh)
+	mux.HandleFunc("POST /auth/logout", g.logout)
+
 	// transactions
 	mux.HandleFunc("POST /transactions", g.createTransaction)
 	mux.HandleFunc("GET /transactions", g.listTransactions)
