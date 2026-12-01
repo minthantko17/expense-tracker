@@ -167,10 +167,13 @@ func validateCredentials(in entities.Credentials) (string, error) {
 	if err != nil || addr.Address != email || utf8.RuneCountInString(email) > 255 {
 		return "", &entities.ValidationError{Message: "email is not valid"}
 	}
-	if utf8.RuneCountInString(in.Password) < 8 {
+	if !isPrintableASCII(in.Password) {
+		return "", &entities.ValidationError{Message: "password may only contain English letters, numbers, symbols and spaces"}
+	}
+	if len(in.Password) < 8 {
 		return "", &entities.ValidationError{Message: "password must be at least 8 characters"}
 	}
-	if len(in.Password) > 72 { // bcrypt max byte is 72
+	if len(in.Password) > 72 {
 		return "", &entities.ValidationError{Message: "password must be at most 72 characters"}
 	}
 	return email, nil
@@ -190,4 +193,14 @@ func hashToken(token string) string {
 	// sum := sha256.Sum256(token_slice) //32 byte array
 	// sum_slice := sum[:]
 	// return hex.EncodeToString(sum_slice)
+}
+
+// Accept printable ascii chars. Ref: https://www.ascii-code.com/characters/printable-characters
+func isPrintableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7E {
+			return false
+		}
+	}
+	return true
 }

@@ -32,7 +32,7 @@ func Load() Config {
 		DBName:          getEnv("DB_NAME", ""),
 		JWTSecret:       getEnv("JWT_SECRET", ""),
 		AccessTokenTTL:  getDuration("ACCESS_TOKEN_TTL", time.Minute*15),
-		RefreshTokenTTL: getDuration("REFRESH_TOKEN_TTL", time.Hour*24),
+		RefreshTokenTTL: getDuration("REFRESH_TOKEN_TTL", time.Hour*24*7),
 	}
 }
 
