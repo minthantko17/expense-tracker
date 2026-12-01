@@ -1,0 +1,13 @@
+CREATE TABLE users (
+  id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email       VARCHAR(255) NOT NULL UNIQUE,
+  password_hash     VARCHAR(255) NOT NULL,
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  
+);
+
+DELETE FROM transactions;
+
+ALTER TABLE transactions
+  ADD COLUMN user_id BIGINT UNSIGNED NOT NULL AFTER id,
+  ADD CONSTRAINT fk_transactions_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
