@@ -13,7 +13,7 @@ type refreshRequest struct {
 }
 
 func (g *Gateway) register(w http.ResponseWriter, r *http.Request) {
-	in, ok := decodeJSON[entities.Credentials](w, r)
+	in, ok := httpx.DecodeJSON[entities.Credentials](w, r)
 	if !ok {
 		return
 	}
@@ -26,7 +26,7 @@ func (g *Gateway) register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) login(w http.ResponseWriter, r *http.Request) {
-	in, ok := decodeJSON[entities.Credentials](w, r)
+	in, ok := httpx.DecodeJSON[entities.Credentials](w, r)
 	if !ok {
 		return
 	}
@@ -39,7 +39,7 @@ func (g *Gateway) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) refresh(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[refreshRequest](w, r)
+	req, ok := httpx.DecodeJSON[refreshRequest](w, r)
 	if !ok {
 		return
 	}
@@ -52,7 +52,7 @@ func (g *Gateway) refresh(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) logout(w http.ResponseWriter, r *http.Request) {
-	req, ok := decodeJSON[refreshRequest](w, r)
+	req, ok := httpx.DecodeJSON[refreshRequest](w, r)
 	if !ok {
 		return
 	}

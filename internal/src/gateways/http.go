@@ -2,8 +2,12 @@ package gateways
 
 import (
 	"context"
+	"errors"
+	"log"
+	"net/http"
 
 	"expense-tracker/internal/domain/entities"
+	"expense-tracker/internal/src/httpx"
 )
 
 type transactionService interface {
@@ -37,5 +41,25 @@ func NewGateway(db pinger, as authService, ts transactionService) *Gateway {
 		db:                 db,
 		authService:        as,
 		transactionService: ts,
+	}
+}
+
+// convert to http errors
+func writeError(w http.ResponseWriter, err error) {
+	var validationError *entities.ValidationError
+	switch {
+	case errors.Is(err, entities.ErrNotFound):
+		httpx.Error(w, http.StatusNotFound, "transaction not found")
+	case errors.As(err, &validationError):
+		httpx.Error(w, http.StatusBadRequest, validationError.Message)
+	case errors.Is(err, entities.ErrEmailTaken):
+		httpx.Error(w, http.StatusConflict, "email already registered")
+	case errors.Is(err, entities.ErrInvalidCredentials):
+		httpx.Error(w, http.StatusUnauthorized, "invalid email or password")
+	case errors.Is(err, entities.ErrInvalidToken):
+		httpx.Error(w, http.StatusUnauthorized, "invalid or expired token")
+	default:
+		log.Printf("internal server error: %v", err)
+		httpx.Error(w, http.StatusInternalServerError, "internal server error")
 	}
 }

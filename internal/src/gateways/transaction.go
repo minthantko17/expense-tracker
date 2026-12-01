@@ -1,9 +1,6 @@
 package gateways
 
 import (
-	"encoding/json"
-	"errors"
-	"log"
 	"net/http"
 	"strconv"
 
@@ -12,7 +9,7 @@ import (
 )
 
 func (g *Gateway) createTransaction(w http.ResponseWriter, r *http.Request) {
-	in, ok := decodeJSON[entities.Input](w, r)
+	in, ok := httpx.DecodeJSON[entities.Input](w, r)
 	if !ok {
 		return
 	}
@@ -56,7 +53,7 @@ func (g *Gateway) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in, ok := decodeJSON[entities.Input](w, r)
+	in, ok := httpx.DecodeJSON[entities.Input](w, r)
 	if !ok {
 		return
 	}
@@ -100,36 +97,4 @@ func parseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		return 0, false
 	}
 	return id, true
-}
-
-func decodeJSON[T any](w http.ResponseWriter, r *http.Request) (T, bool) {
-	var v T
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 2^20 = 1 MB
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&v); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "invalid json body")
-		return v, false
-	}
-	return v, true
-}
-
-// convert to http errors
-func writeError(w http.ResponseWriter, err error) {
-	var validationError *entities.ValidationError
-	switch {
-	case errors.Is(err, entities.ErrNotFound):
-		httpx.Error(w, http.StatusNotFound, "transaction not found")
-	case errors.As(err, &validationError):
-		httpx.Error(w, http.StatusBadRequest, validationError.Message)
-	case errors.Is(err, entities.ErrEmailTaken):
-		httpx.Error(w, http.StatusConflict, "email already registered")
-	case errors.Is(err, entities.ErrInvalidCredentials):
-		httpx.Error(w, http.StatusUnauthorized, "invalid email or password")
-	case errors.Is(err, entities.ErrInvalidToken):
-		httpx.Error(w, http.StatusUnauthorized, "invalid or expired token")
-	default:
-		log.Printf("internal server error: %v", err)
-		httpx.Error(w, http.StatusInternalServerError, "internal server error")
-	}
 }
