@@ -8,8 +8,9 @@ servers:
   - url: /
 
 tags:
-  - name: transactions
+  - name: auth
   - name: system
+  - name: transactions
 
 paths:
   /health:
@@ -33,6 +34,106 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Create an account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credentials"
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: email already registered
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Log in and get an access token and a refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credentials"
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Wrong email or password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid email or password
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Swap a refresh token for a new pair (the old refresh token stops working)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: New tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Refresh token is invalid, expired or already used
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid or expired token
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoke a refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "204":
+          description: Logged out (also returned if the token was already revoked)
+        "400":
+          $ref: "#/components/responses/BadRequest"
 
   /transactions:
     get:
@@ -156,6 +257,61 @@ paths:
 
 components:
   schemas:
+    Credentials:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: me@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          description: English letters, numbers, symbols and spaces only
+          example: correct horse battery
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        email:
+          type: string
+          example: me@example.com
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-01T04:30:00Z"
+
+    TokenPair:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: Short-lived JWT. Used as "Authorization Bearer" on API calls.
+        refresh_token:
+          type: string
+          description: Long-lived random token. Only used with /auth/refresh and /auth/logout.
+        expires_in:
+          type: integer
+          description: Access token lifetime in seconds
+          example: 900
+
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      additionalProperties: false
+      properties:
+        refresh_token:
+          type: string
+
     TransactionType:
       type: string
       enum: [income, expense]
