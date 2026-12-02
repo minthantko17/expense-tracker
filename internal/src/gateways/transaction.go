@@ -9,11 +9,16 @@ import (
 )
 
 func (g *Gateway) createTransaction(w http.ResponseWriter, r *http.Request) {
+	userID, ok := currentUserID(w, r)
+	if !ok {
+		return
+	}
+
 	in, ok := httpx.DecodeJSON[entities.Input](w, r)
 	if !ok {
 		return
 	}
-	transaction, err := g.transactionService.Create(r.Context(), in)
+	transaction, err := g.transactionService.Create(r.Context(), userID, in)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -22,10 +27,15 @@ func (g *Gateway) createTransaction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) listTransactions(w http.ResponseWriter, r *http.Request) {
+	userID, ok := currentUserID(w, r)
+	if !ok {
+		return
+	}
+
 	filter := entities.ListFilter{
 		Type: entities.Type(r.URL.Query().Get("type")), // like type casting
 	}
-	items, err := g.transactionService.List(r.Context(), filter)
+	items, err := g.transactionService.List(r.Context(), userID, filter)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -34,12 +44,17 @@ func (g *Gateway) listTransactions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) getTransaction(w http.ResponseWriter, r *http.Request) {
+	userID, ok := currentUserID(w, r)
+	if !ok {
+		return
+	}
+
 	id, ok := parseID(w, r)
 	if !ok {
 		return
 	}
 
-	transaction, err := g.transactionService.GetByID(r.Context(), id)
+	transaction, err := g.transactionService.GetByID(r.Context(), userID, id)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -48,6 +63,11 @@ func (g *Gateway) getTransaction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) updateTransaction(w http.ResponseWriter, r *http.Request) {
+	userID, ok := currentUserID(w, r)
+	if !ok {
+		return
+	}
+
 	id, ok := parseID(w, r)
 	if !ok {
 		return
@@ -58,7 +78,7 @@ func (g *Gateway) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	transaction, err := g.transactionService.Update(r.Context(), id, in)
+	transaction, err := g.transactionService.Update(r.Context(), userID, id, in)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -67,12 +87,17 @@ func (g *Gateway) updateTransaction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) deleteTransaction(w http.ResponseWriter, r *http.Request) {
+	userID, ok := currentUserID(w, r)
+	if !ok {
+		return
+	}
+
 	id, ok := parseID(w, r)
 	if !ok {
 		return
 	}
 
-	err := g.transactionService.Delete(r.Context(), id)
+	err := g.transactionService.Delete(r.Context(), userID, id)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -81,7 +106,12 @@ func (g *Gateway) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) transactionSummary(w http.ResponseWriter, r *http.Request) {
-	summary, err := g.transactionService.Summary(r.Context())
+	userID, ok := currentUserID(w, r)
+	if !ok {
+		return
+	}
+
+	summary, err := g.transactionService.Summary(r.Context(), userID)
 	if err != nil {
 		writeError(w, err)
 		return

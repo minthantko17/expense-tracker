@@ -8,15 +8,16 @@ import (
 
 	"expense-tracker/internal/domain/entities"
 	"expense-tracker/internal/src/httpx"
+	"expense-tracker/internal/src/middlewares"
 )
 
 type transactionService interface {
-	Create(ctx context.Context, input entities.Input) (entities.Transaction, error)
-	List(ctx context.Context, filter entities.ListFilter) ([]entities.Transaction, error)
-	GetByID(ctx context.Context, id int64) (entities.Transaction, error)
-	Update(ctx context.Context, id int64, in entities.Input) (entities.Transaction, error)
-	Delete(ctx context.Context, id int64) error
-	Summary(ctx context.Context) (entities.Summary, error)
+	Create(ctx context.Context, userID int64, input entities.Input) (entities.Transaction, error)
+	List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, error)
+	GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error)
+	Update(ctx context.Context, userID int64, id int64, in entities.Input) (entities.Transaction, error)
+	Delete(ctx context.Context, userID int64, id int64) error
+	Summary(ctx context.Context, userID int64) (entities.Summary, error)
 }
 
 type authService interface {
@@ -63,4 +64,14 @@ func writeError(w http.ResponseWriter, err error) {
 		log.Printf("internal server error: %v", err)
 		httpx.Error(w, http.StatusInternalServerError, "internal server error")
 	}
+}
+
+// Read user id from request context (stored by Auth middleware)
+func currentUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, ok := middlewares.UserID(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, "not authenticated")
+		return 0, false
+	}
+	return id, true
 }
