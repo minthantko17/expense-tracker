@@ -114,6 +114,29 @@ func (s *AuthService) Logout(ctx context.Context, rawToken string) error {
 	return err
 }
 
+// Check signature and expiration, and return user ID
+func (s *AuthService) ParseAccessToken(tokenStr string) (int64, error) {
+	claims := &jwt.RegisteredClaims{}
+
+	// decode and verify
+	token, err := jwt.ParseWithClaims(
+		tokenStr, // string to validate
+		claims,   // where to store parsed claim (can later use e.g. claim.Subject)
+		func(t *jwt.Token) (any, error) { return s.jwtSecret, nil }, // defiine which secret key to use for signature verification
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithExpirationRequired(),
+	)
+	if err != nil || !token.Valid {
+		return 0, entities.ErrInvalidToken
+	}
+
+	id, err := strconv.ParseInt(claims.Subject, 10, 64) // string id -> int64 id
+	if err != nil || id <= 0 {
+		return 0, entities.ErrInvalidToken
+	}
+	return id, nil
+}
+
 // -- helpers--
 
 // Generate both access and refresh token

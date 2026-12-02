@@ -24,6 +24,7 @@ type authService interface {
 	Login(ctx context.Context, in entities.Credentials) (entities.TokenPair, error)
 	Refresh(ctx context.Context, rawToken string) (entities.TokenPair, error)
 	Logout(ctx context.Context, rawToken string) error
+	ParseAccessToken(token string) (int64, error)
 }
 
 type pinger interface {
