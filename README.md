@@ -4,7 +4,9 @@ A small REST API for tracking income and expenses, built with Go (`net/http`) an
 
 ## Features
 
+- Register and log in (JWT access token + refresh token)
 - Create, list, view, update and delete transactions (income or expense)
+- Every user only sees their own transactions
 - Filter the list by type (`?type=income` or `?type=expense`)
 - Summary of total income, total expense and balance
 - API docs for the endpoints with Swagger UI at `/docs`
@@ -15,6 +17,7 @@ Amounts are stored as integer **cents** (`1250` means `12.50`) to avoid rounding
 
 - Go 1.22 or newer
 - Docker Desktop (for MySQL)
+- [golang-migrate](https://github.com/golang-migrate/migrate) CLI (`brew install golang-migrate`)
 - `make` (optional, for the shortcuts below)
 
 ## Getting started
@@ -23,10 +26,13 @@ Amounts are stored as integer **cents** (`1250` means `12.50`) to avoid rounding
 # 1. create your env file and fill in the values
 cp .env.example .env
 
-# 2. start MySQL (the table is created on first start)
+# 2. start MySQL
 make db-up
 
-# 3. run the API
+# 3. create the tables
+make migrate-up
+
+# 4. run the API
 make run
 ```
 
@@ -41,7 +47,15 @@ DB_USER=tracker
 DB_PASSWORD=tracker_pass
 DB_NAME=expense_tracker
 DB_ROOT_PASSWORD=root_pass
+
+# signs the access tokens, at least 32 characters: openssl rand -hex 32
+JWT_SECRET=put-a-long-random-value-here
+# Go durations: 15m, 24h, 168h
+ACCESS_TOKEN_TTL=15m
+REFRESH_TOKEN_TTL=168h
 ```
+
+The server will not start if `JWT_SECRET` is shorter than 32 characters.
 
 Check that it works:
 
@@ -60,39 +74,79 @@ Then open the API docs at <http://localhost:8080/docs>.
 | `make check` | Compile and run `go vet` |
 | `make tidy` | Clean up `go.mod` |
 | `make db-up` / `make db-down` | Start / stop MySQL |
-| `make db-reset` | Delete all DB data and recreate it |
+| `make db-reset` | Delete all DB data, recreate it and apply migrations |
+| `make migrate-up` | Apply new migrations |
+| `make migrate-down` | Undo the last migration |
+| `make migrate-version` | Show the current migration version |
 | `make help` | List all commands |
 
 ## API
 
-| Method | Path | Description |
-|---|---|---|
-| GET | `/health` | Server and database check |
-| POST | `/transactions` | Create a transaction |
-| GET | `/transactions` | List transactions (optional `?type=`) |
-| GET | `/transactions/{id}` | Get one transaction |
-| PUT | `/transactions/{id}` | Update a transaction |
-| DELETE | `/transactions/{id}` | Delete a transaction |
-| GET | `/transactions/summary` | Total income, total expense, balance |
+Send the access token as `Authorization: Bearer <access_token>` on every route marked "token".
 
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/health` | public | Server and database check |
+| POST | `/auth/register` | public | Create an account |
+| POST | `/auth/login` | public | Get an access token and a refresh token |
+| POST | `/auth/refresh` | public | Swap a refresh token for a new pair |
+| POST | `/auth/logout` | public | Revoke a refresh token |
+| POST | `/transactions` | token | Create a transaction |
+| GET | `/transactions` | token | List your transactions (optional `?type=`) |
+| GET | `/transactions/{id}` | token | Get one transaction |
+| PUT | `/transactions/{id}` | token | Update a transaction |
+| DELETE | `/transactions/{id}` | token | Delete a transaction |
+| GET | `/transactions/summary` | token | Total income, total expense, balance |
+
+Errors look like `{"error": "message"}`. A transaction that belongs to someone else returns `404`.
+
+### How login works
+
+- **Access token**: a short-lived JWT (15 minutes by default). Send it on every API call.
+- **Refresh token**: a random string, valid for 7 days by default. Use it only to get a new pair.
+- Each refresh **replaces** the refresh token, so an old one stops working.
+- Logout revokes the refresh token. The access token still works until it expires.
+
+Passwords: 8 to 72 characters, English letters, numbers and symbols only.
+
+### Try it with curl
+
+```bash
+# register and log in
+curl -X POST localhost:8080/auth/register -H "Content-Type: application/json" \
+  -d '{"email":"me@example.com","password":"password123"}'
+curl -X POST localhost:8080/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"me@example.com","password":"password123"}'
+# copy "access_token" and "refresh_token" from the response
+
+# use the access token
+curl -X POST localhost:8080/transactions \
+  -H "Authorization: Bearer <access_token>" -H "Content-Type: application/json" \
+  -d '{"title":"Lunch","amount":1250,"type":"expense"}'
+curl -H "Authorization: Bearer <access_token>" localhost:8080/transactions
+
+# get a new pair when the access token has expired
+curl -X POST localhost:8080/auth/refresh -H "Content-Type: application/json" \
+  -d '{"refresh_token":"<refresh_token>"}'
+```
 
 ## Project structure
 
 ```
 cmd/api/                       entry point: wiring only (main.go)
 docs/                          openapi.yaml, index.html, docs.go (embeds them)
-migrations/                    SQL that creates the table
+migrations/                    numbered SQL files (NNN_name.up.sql / .down.sql)
 internal/
   configuration/               reads environment variables
   domain/                      the data side
     datasources/               MySQL connection
-    entities/                  types and errors (Transaction, Input, Summary, ...)
-    repositories/              SQL only
+    entities/                  types and errors (Transaction, User, TokenPair, ...)
+    repositories/              SQL only (transactions, users, refresh tokens)
   src/                         the application side
-    services/                  business rules (validation, balance)
+    services/                  business rules (validation, balance, login, tokens)
     gateways/                  HTTP: routes (route.go) and handlers
-    middlewares/               request logger
-    httpx/                     JSON response helpers
+    middlewares/               request logger, JWT auth
+    httpx/                     JSON request and response helpers
 ```
 
 Each layer only calls the one below it:
@@ -105,8 +159,23 @@ The layers talk through small interfaces declared by the layer that uses them
 (for example, `services` declares what it needs from a repository).
 Only `main.go` knows the concrete types and connects them.
 
+## Database migrations
+
+Tables are created by [golang-migrate](https://github.com/golang-migrate/migrate), which remembers
+which files already ran, so existing data is kept when a new migration is added.
+
+To change the database, add two files with the next number, then run `make migrate-up`:
+
+```
+migrations/004_something.up.sql      the change
+migrations/004_something.down.sql    how to undo it
+```
+
+Never edit a migration that has already been applied. Add a new one instead.
+
 ## API docs
 
 The endpoints are described in `docs/openapi.yaml` and shown with Swagger UI at `/docs`.
+Use the **Authorize** button to paste an access token, then try the transaction endpoints.
 
 If you change an endpoint, update that file and restart the server.

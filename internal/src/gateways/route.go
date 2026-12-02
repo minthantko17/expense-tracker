@@ -13,13 +13,25 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /docs", g.docsUI)
 	mux.HandleFunc("GET /docs/openapi.yaml", g.docsSpec)
 
+	// auth
+	mux.HandleFunc("POST /auth/register", g.register)
+	mux.HandleFunc("POST /auth/login", g.login)
+	mux.HandleFunc("POST /auth/refresh", g.refresh)
+	mux.HandleFunc("POST /auth/logout", g.logout)
+
+	auth := middlewares.Auth(g.authService)
+	protect := func(h http.HandlerFunc) http.Handler {
+		return auth(h)
+	}
+	// can simplify without using protect by: mux.Handle("GET /transactions", auth(http.HandlerFunc(g.listTransactions)))
+
 	// transactions
-	mux.HandleFunc("POST /transactions", g.createTransaction)
-	mux.HandleFunc("GET /transactions", g.listTransactions)
-	mux.HandleFunc("GET /transactions/summary", g.transactionSummary)
-	mux.HandleFunc("GET /transactions/{id}", g.getTransaction)
-	mux.HandleFunc("PUT /transactions/{id}", g.updateTransaction)
-	mux.HandleFunc("DELETE /transactions/{id}", g.deleteTransaction)
+	mux.Handle("POST /transactions", protect(g.createTransaction))
+	mux.Handle("GET /transactions", protect(g.listTransactions))
+	mux.Handle("GET /transactions/summary", protect(g.transactionSummary))
+	mux.Handle("GET /transactions/{id}", protect(g.getTransaction))
+	mux.Handle("PUT /transactions/{id}", protect(g.updateTransaction))
+	mux.Handle("DELETE /transactions/{id}", protect(g.deleteTransaction))
 
 	return middlewares.Logger(mux)
 }

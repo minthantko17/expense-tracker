@@ -1,7 +1,12 @@
-.PHONY: help run build check tidy db-up db-down db-reset
+include .env
+export
+
+DB_URL = mysql://$(DB_USER):$(DB_PASSWORD)@tcp($(DB_HOST):$(DB_PORT))/$(DB_NAME)
+
+.PHONY: help run build check tidy db-up db-down db-reset migrate-up migrate-down migrate-version
 
 help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
 
 run: ## Run api server
 	go run ./cmd/api
@@ -22,6 +27,18 @@ db-up: ## Start database (with docker compose up -d)
 db-down: ## Stop database (with docker compose down)
 	docker compose down
 
-db-reset: ## Delete volume and recreate db
+db-reset: ## Delete volume, recreate db, apply migrations
 	docker compose down -v
 	docker compose up -d
+	@echo "waiting for MySQL..."
+	@until docker exec expense_tracker_db mysqladmin ping -h127.0.0.1 -uroot -p$(DB_ROOT_PASSWORD) --silent >/dev/null 2>&1; do sleep 1; done
+	$(MAKE) migrate-up
+
+migrate-up: ## Apply all new migrations
+	migrate -path migrations -database "$(DB_URL)" up
+
+migrate-down: ## Undo the last migration
+	migrate -path migrations -database "$(DB_URL)" down 1
+
+migrate-version: ## Show current migration version
+	migrate -path migrations -database "$(DB_URL)" version

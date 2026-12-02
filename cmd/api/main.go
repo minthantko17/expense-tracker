@@ -18,6 +18,9 @@ import (
 
 func main() {
 	cfg := configuration.Load()
+	if len(cfg.JWTSecret) < 32 {
+		log.Fatal("JWT_SECRET must be at least 32 characters (try: openssl rand -hex 32)")
+	}
 	db, err := datasources.Connect(cfg.DSN())
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
@@ -25,9 +28,12 @@ func main() {
 	defer db.Close()
 	log.Println("Connected to database")
 
+	userRepo := repositories.NewUserRepository(db)
+	refreshTokenRepo := repositories.NewRefreshTokenRepository(db)
+	authSvc := services.NewAuthService(userRepo, refreshTokenRepo, cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
 	transactionRepo := repositories.NewTransactionRepository(db)
 	transactionSvc := services.NewTransactionService(transactionRepo)
-	gateway := gateways.NewGateway(db, transactionSvc)
+	gateway := gateways.NewGateway(db, authSvc, transactionSvc)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.AppPort, //because format is like :8080

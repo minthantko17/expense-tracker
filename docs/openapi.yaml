@@ -1,20 +1,25 @@
 openapi: 3.0.3
 info:
   title: Expense Tracker API
-  description: Small CRUD API for tracking income and expenses. Amounts are integer cents (1234 = 12.34).
+  description: Small CRUD API for tracking income and expenses. Amounts are integer cents (1234 = 12.34). Transactions belong to the logged-in user.
   version: 1.0.0
 
 servers:
   - url: /
 
+security:
+  - bearerAuth: []
+
 tags:
-  - name: transactions
+  - name: auth
   - name: system
+  - name: transactions
 
 paths:
   /health:
     get:
       tags: [system]
+      security: []
       summary: Server and database health check
       responses:
         "200":
@@ -33,6 +38,110 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+
+  /auth/register:
+    post:
+      tags: [auth]
+      security: []
+      summary: Create an account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credentials"
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: email already registered
+
+  /auth/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: Log in and get an access token and a refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credentials"
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Wrong email or password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid email or password
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      security: []
+      summary: Swap a refresh token for a new pair (the old refresh token stops working)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: New tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Refresh token is invalid, expired or already used
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: invalid or expired token
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      security: []
+      summary: Revoke a refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "204":
+          description: Logged out (also returned if the token was already revoked)
+        "400":
+          $ref: "#/components/responses/BadRequest"
 
   /transactions:
     get:
@@ -56,6 +165,8 @@ paths:
                   $ref: "#/components/schemas/Transaction"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
     post:
@@ -76,6 +187,8 @@ paths:
                 $ref: "#/components/schemas/Transaction"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -90,6 +203,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Summary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -117,6 +232,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
     put:
@@ -139,6 +256,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
     delete:
@@ -151,11 +270,73 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
+    Credentials:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: me@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          description: English letters, numbers and symbols only (no spaces)
+          example: my-password-123!
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        email:
+          type: string
+          example: me@example.com
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-01T04:30:00Z"
+
+    TokenPair:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: Short-lived JWT. Used as "Authorization Bearer" on API calls.
+        refresh_token:
+          type: string
+          description: Long-lived random token. Only used with /auth/refresh and /auth/logout.
+        expires_in:
+          type: integer
+          description: Access token lifetime in seconds
+          example: 900
+
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      additionalProperties: false
+      properties:
+        refresh_token:
+          type: string
+
     TransactionType:
       type: string
       enum: [income, expense]
@@ -231,6 +412,14 @@ components:
           example: something went wrong
 
   responses:
+    Unauthorized:
+      description: Missing, invalid or expired access token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: invalid or expired token
     BadRequest:
       description: Invalid input (bad id, bad JSON, or a validation rule failed)
       content:
