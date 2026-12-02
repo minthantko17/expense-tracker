@@ -297,8 +297,8 @@ components:
           format: password
           minLength: 8
           maxLength: 72
-          description: English letters, numbers, symbols and spaces only
-          example: correct horse battery
+          description: English letters, numbers and symbols only (no spaces)
+          example: my-password-123!
 
     User:
       type: object

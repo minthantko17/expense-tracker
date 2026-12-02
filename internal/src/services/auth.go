@@ -190,8 +190,8 @@ func validateCredentials(in entities.Credentials) (string, error) {
 	if err != nil || addr.Address != email || utf8.RuneCountInString(email) > 255 {
 		return "", &entities.ValidationError{Message: "email is not valid"}
 	}
-	if !isPrintableASCII(in.Password) {
-		return "", &entities.ValidationError{Message: "password may only contain English letters, numbers, symbols and spaces"}
+	if !isVisibleASCII(in.Password) {
+		return "", &entities.ValidationError{Message: "password may only contain English letters, numbers and symbols"}
 	}
 	if len(in.Password) < 8 {
 		return "", &entities.ValidationError{Message: "password must be at least 8 characters"}
@@ -218,10 +218,11 @@ func hashToken(token string) string {
 	// return hex.EncodeToString(sum_slice)
 }
 
-// Accept printable ascii chars. Ref: https://www.ascii-code.com/characters/printable-characters
-func isPrintableASCII(s string) bool {
+// Accept visible ascii chars only: letters, digits and symbols (0x21 to 0x7E), no space.
+// Ref: https://www.ascii-code.com/characters/printable-characters
+func isVisibleASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
-		if s[i] < 0x20 || s[i] > 0x7E {
+		if s[i] < 0x21 || s[i] > 0x7E {
 			return false
 		}
 	}
