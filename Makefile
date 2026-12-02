@@ -3,10 +3,10 @@ export
 
 DB_URL = mysql://$(DB_USER):$(DB_PASSWORD)@tcp($(DB_HOST):$(DB_PORT))/$(DB_NAME)
 
-.PHONY: help run build check tidy db-up db-down db-reset migrate-up migrate-down migrate-new migrate-version
+.PHONY: help run build check tidy db-up db-down db-reset migrate-up migrate-down migrate-version
 
 help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
 
 run: ## Run api server
 	go run ./cmd/api
@@ -42,6 +42,3 @@ migrate-down: ## Undo the last migration
 
 migrate-version: ## Show current migration version
 	migrate -path migrations -database "$(DB_URL)" version
-
-migrate-new: ## Create a migration: make migrate-new name=add_users
-	migrate create -ext sql -dir migrations -seq $(name)

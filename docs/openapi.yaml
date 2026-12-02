@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Expense Tracker API
-  description: Small CRUD API for tracking income and expenses. Amounts are integer cents (1234 = 12.34).
+  description: Small CRUD API for tracking income and expenses. Amounts are integer cents (1234 = 12.34). Transactions belong to the logged-in user.
   version: 1.0.0
 
 servers:
