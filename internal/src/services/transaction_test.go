@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -247,5 +248,348 @@ func TestCreate_RepoErrorIsReturned(t *testing.T) {
 	}
 	if got != (entities.Transaction{}) {
 		t.Errorf("got %+v, want an empty transaction", got)
+	}
+}
+
+// TestUpdate: 5 frames
+func TestUpdate_ReturnUpdatedTransaction(t *testing.T) {
+	updated := entities.Transaction{ID: 2, Title: "Dinner", Amount: 1250, Type: entities.Expense}
+	repo := &fakeTransactionRepo{tx: updated}
+	svc := NewTransactionService(repo)
+
+	got, err := svc.Update(
+		context.Background(),
+		8,
+		2,
+		entities.Input{Title: "Dinner", Amount: 1250, Type: entities.Expense},
+	)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != updated {
+		t.Errorf("got %+v, want %+v", got, updated)
+	}
+	if repo.gotUserID != 8 || repo.gotID != 2 {
+		t.Errorf("repository got userID %d, id %d", repo.gotUserID, repo.gotID)
+	}
+}
+
+func TestUpdate_TrimsTitleUpdatedInRepo(t *testing.T) {
+	repo := &fakeTransactionRepo{}
+	svc := NewTransactionService(repo)
+
+	_, err := svc.Update(
+		context.Background(),
+		7,
+		2,
+		entities.Input{Title: "  Lunch  ", Amount: 1300, Type: entities.Expense, Note: "  Fried rice "},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error %v", err)
+	}
+	if repo.gotInput.Title != "Lunch" || repo.gotInput.Note != "Fried rice" {
+		t.Errorf("repository got Title: %q, Note: %q, want %q, %q", repo.gotInput.Title, repo.gotInput.Note, "Lunch", "Fried rice")
+	}
+}
+
+func TestUpdate_InvalidInputDoesNotCallRepo(t *testing.T) {
+	repo := &fakeTransactionRepo{}
+	svc := NewTransactionService(repo)
+
+	_, err := svc.Update(
+		context.Background(),
+		7,
+		2,
+		entities.Input{Title: "Lunch", Amount: 0, Type: entities.Expense}, // 0 not allowed
+	)
+
+	var ve *entities.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("expected a ValidationError, received %v", err)
+	}
+	if repo.calls != 0 {
+		t.Errorf("repository was called %d times, want 0", repo.calls)
+	}
+}
+
+func TestUpdate_NotFound(t *testing.T) {
+	repo := &fakeTransactionRepo{err: entities.ErrNotFound}
+	svc := NewTransactionService(repo)
+
+	got, err := svc.Update(
+		context.Background(),
+		7,
+		2,
+		entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense},
+	)
+
+	if !errors.Is(err, entities.ErrNotFound) {
+		t.Fatalf("error = %v, want %v", err, entities.ErrNotFound)
+	}
+	if got != (entities.Transaction{}) {
+		t.Errorf("got %+v, want an empty transaction", got)
+	}
+}
+
+func TestUpdate_RepoErrorIsReturned(t *testing.T) {
+	mockError := errors.New("mock-db-error")
+	repo := &fakeTransactionRepo{err: mockError}
+	svc := NewTransactionService(repo)
+
+	got, err := svc.Update(
+		context.Background(),
+		7,
+		2,
+		entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense},
+	)
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
+	}
+	if got != (entities.Transaction{}) {
+		t.Errorf("got %+v, want an empty transaction", got)
+	}
+}
+
+// TestList: 7 frames
+func TestList_PassesFilterAndReturnsItems(t *testing.T) {
+	salary := entities.Transaction{ID: 1, Title: "Salary", Amount: 5000, Type: entities.Income}
+	lunch := entities.Transaction{ID: 2, Title: "Lunch", Amount: 1250, Type: entities.Expense}
+
+	tests := []struct {
+		name      string
+		filter    entities.ListFilter
+		repoItems []entities.Transaction // what the repository returns for this filter
+	}{
+		{name: "F1 no filter", filter: entities.ListFilter{}, repoItems: []entities.Transaction{salary, lunch}},
+		{name: "F2 filter income", filter: entities.ListFilter{Type: entities.Income}, repoItems: []entities.Transaction{salary}},
+		{name: "F3 filter expense", filter: entities.ListFilter{Type: entities.Expense}, repoItems: []entities.Transaction{lunch}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{txs: tc.repoItems}
+			svc := NewTransactionService(repo)
+
+			got, err := svc.List(context.Background(), 7, tc.filter)
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !slices.Equal(got, tc.repoItems) {
+				t.Errorf("got %+v, want %+v", got, tc.repoItems)
+			}
+			if repo.gotFilter != tc.filter {
+				t.Errorf("repository got filter %+v, want %+v", repo.gotFilter, tc.filter)
+			}
+			if repo.gotUserID != 7 {
+				t.Errorf("repository got userID %d, want 7", repo.gotUserID)
+			}
+		})
+	}
+}
+
+func TestList_ReturnEmpyListWhenRepoEmpty(t *testing.T) {
+	repo := &fakeTransactionRepo{} // returns no items
+	svc := NewTransactionService(repo)
+
+	got, err := svc.List(context.Background(), 7, entities.ListFilter{})
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("got %d items, want 0", len(got))
+	}
+}
+
+func TestList_RepoErrorIsReturned(t *testing.T) {
+	mockError := errors.New("mock-db-error")
+	repo := &fakeTransactionRepo{err: mockError}
+	svc := NewTransactionService(repo)
+
+	got, err := svc.List(context.Background(), 7, entities.ListFilter{})
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
+	}
+	if got != nil {
+		t.Errorf("got %+v, want nil", got)
+	}
+}
+
+func TestList_InvalidFilterDoesNotCallRepo(t *testing.T) {
+	tests := []struct {
+		name   string
+		filter entities.ListFilter
+	}{
+		{name: "F4 unknown type", filter: entities.ListFilter{Type: "transfer"}},
+		{name: "F5 wrong case type", filter: entities.ListFilter{Type: "Income"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{}
+			svc := NewTransactionService(repo)
+
+			_, err := svc.List(context.Background(), 7, tc.filter)
+
+			var ve *entities.ValidationError
+			if !errors.As(err, &ve) {
+				t.Fatalf("expected a ValidationError, received %v", err)
+			}
+			if ve.Message != "type must be 'income' or 'expense'" {
+				t.Errorf("error message = %q", ve.Message)
+			}
+			if repo.calls != 0 {
+				t.Errorf("repository was called %d times, want 0", repo.calls)
+			}
+		})
+	}
+}
+
+// TestGetByID: 3 frames
+func TestGetByID_ReturnsTransaction(t *testing.T) {
+	found := entities.Transaction{ID: 3, Title: "Lunch", Amount: 1250, Type: entities.Expense}
+	repo := &fakeTransactionRepo{tx: found}
+	svc := NewTransactionService(repo)
+
+	got, err := svc.GetByID(context.Background(), 7, 3)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != found {
+		t.Errorf("got %+v, want %+v", got, found)
+	}
+	if repo.gotUserID != 7 || repo.gotID != 3 {
+		t.Errorf("repository got userID %d, id %d; want 7, 3", repo.gotUserID, repo.gotID)
+	}
+}
+
+func TestGetByID_NotFound(t *testing.T) {
+	repo := &fakeTransactionRepo{err: entities.ErrNotFound}
+	svc := NewTransactionService(repo)
+
+	got, err := svc.GetByID(context.Background(), 7, 3)
+
+	if !errors.Is(err, entities.ErrNotFound) {
+		t.Fatalf("error = %v, want %v", err, entities.ErrNotFound)
+	}
+	if got != (entities.Transaction{}) {
+		t.Errorf("got %+v, want an empty transaction", got)
+	}
+}
+
+func TestGetByID_RepoErrorIsReturned(t *testing.T) {
+	mockError := errors.New("mock-db-error")
+	repo := &fakeTransactionRepo{err: mockError}
+	svc := NewTransactionService(repo)
+
+	got, err := svc.GetByID(context.Background(), 7, 3)
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
+	}
+	if got != (entities.Transaction{}) {
+		t.Errorf("got %+v, want an empty transaction", got)
+	}
+}
+
+// TestDelete: 3 frames
+func TestDelete_Succeeds(t *testing.T) {
+	repo := &fakeTransactionRepo{}
+	svc := NewTransactionService(repo)
+
+	err := svc.Delete(context.Background(), 7, 3)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if repo.gotUserID != 7 || repo.gotID != 3 {
+		t.Errorf("repository got userID %d, id %d; want 7, 3", repo.gotUserID, repo.gotID)
+	}
+}
+
+func TestDelete_NotFound(t *testing.T) {
+	repo := &fakeTransactionRepo{err: entities.ErrNotFound}
+	svc := NewTransactionService(repo)
+
+	err := svc.Delete(context.Background(), 7, 3)
+
+	if !errors.Is(err, entities.ErrNotFound) {
+		t.Fatalf("error = %v, want %v", err, entities.ErrNotFound)
+	}
+}
+
+func TestDelete_RepoErrorIsReturned(t *testing.T) {
+	mockError := errors.New("mock-db-error")
+	repo := &fakeTransactionRepo{err: mockError}
+	svc := NewTransactionService(repo)
+
+	err := svc.Delete(context.Background(), 7, 3)
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
+	}
+}
+
+// TestSummary: 8 frames
+func TestSummary_CalculatesBalance(t *testing.T) {
+	tests := []struct {
+		name        string
+		income      int64
+		expense     int64
+		repoBalance int64 // the balance the repository (wrongly) sends back
+		wantBalance int64
+	}{
+		{name: "I1 x E1 no data", income: 0, expense: 0, wantBalance: 0},
+		{name: "I1 x E4 expense only", income: 0, expense: 2500, wantBalance: -2500},
+		{name: "I2 x E1 income only", income: 5000, expense: 0, wantBalance: 5000},
+		{name: "I2 x E2 expense less than income", income: 5000, expense: 1250, wantBalance: 3750},
+		{name: "I2 x E3 expense equals income", income: 1000, expense: 1000, wantBalance: 0},
+		{name: "I2 x E4 expense more than income", income: 1000, expense: 2500, wantBalance: -1500},
+		{name: "B2 balance from repository is ignored", income: 5000, expense: 1250, repoBalance: 999, wantBalance: 3750},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{summary: entities.Summary{
+				TotalIncome:  tc.income,
+				TotalExpense: tc.expense,
+				Balance:      tc.repoBalance,
+			}}
+			svc := NewTransactionService(repo)
+
+			got, err := svc.Summary(context.Background(), 7)
+
+			want := entities.Summary{TotalIncome: tc.income, TotalExpense: tc.expense, Balance: tc.wantBalance}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != want {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+			if repo.gotUserID != 7 {
+				t.Errorf("repository got userID %d, want 7", repo.gotUserID)
+			}
+		})
+	}
+}
+
+func TestSummary_RepoErrorIsReturned(t *testing.T) {
+	mockError := errors.New("mock-db-error")
+	repo := &fakeTransactionRepo{err: mockError}
+	svc := NewTransactionService(repo)
+
+	got, err := svc.Summary(context.Background(), 7)
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
+	}
+	emptySummary := entities.Summary{}
+	if got != emptySummary {
+		t.Errorf("got %+v, want an empty summary", got)
 	}
 }
