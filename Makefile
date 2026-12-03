@@ -1,9 +1,9 @@
-include .env
+-include .env
 export
 
 DB_URL = mysql://$(DB_USER):$(DB_PASSWORD)@tcp($(DB_HOST):$(DB_PORT))/$(DB_NAME)
 
-.PHONY: help run build check tidy db-up db-down db-reset migrate-up migrate-down migrate-version
+.PHONY: help run build check test test-cover tidy db-up db-down db-reset migrate-up migrate-down migrate-version
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
@@ -17,6 +17,14 @@ build: ## Build a binary into bin/app
 check: ## Compile and run vet
 	go build ./...
 	go vet ./...
+
+test: ## Run unit tests (no database needed)
+	go test ./...
+
+test-cover: ## Run unit tests and show coverage per function
+	go test ./... -coverprofile=coverage.out
+	go tool cover -func=coverage.out
+	@rm -f coverage.out
 
 tidy: ## Sync go.mod with the imports from code
 	go mod tidy

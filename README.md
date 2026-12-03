@@ -72,6 +72,8 @@ Then open the API docs at <http://localhost:8080/docs>.
 | `make run` | Run the API |
 | `make build` | Build a binary to `bin/app` |
 | `make check` | Compile and run `go vet` |
+| `make test` | Run the unit tests |
+| `make test-cover` | Run the unit tests and show coverage per function |
 | `make tidy` | Clean up `go.mod` |
 | `make db-up` / `make db-down` | Start / stop MySQL |
 | `make db-reset` | Delete all DB data, recreate it and apply migrations |
@@ -136,6 +138,7 @@ curl -X POST localhost:8080/auth/refresh -H "Content-Type: application/json" \
 cmd/api/                       entry point: wiring only (main.go)
 docs/                          openapi.yaml, index.html, docs.go (embeds them)
 migrations/                    numbered SQL files (NNN_name.up.sql / .down.sql)
+test-spec/                     test specifications (defined as TSL[Category-Partition] method.)
 internal/
   configuration/               reads environment variables
   domain/                      the data side
@@ -158,6 +161,27 @@ gateways (HTTP)  ->  services (rules)  ->  repositories (SQL)  ->  MySQL
 The layers talk through small interfaces declared by the layer that uses them
 (for example, `services` declares what it needs from a repository).
 Only `main.go` knows the concrete types and connects them.
+
+## Testing
+
+```bash
+make test         # run all unit tests
+make test-cover   # same, and show the coverage of every function
+```
+
+Unit tests need no database, no Docker and no `.env` file.
+Currently cover (`internal/src/services`):
+
+__Where the cases come from__: each test follows a specification in `test-spec/unit/`
+written with the Category-Partition method (categories, choices and the `[error]`,
+`[single]`, `[if]` constraints). A test name starts with its case ID, for example
+`TestValidate/T6_title_256_characters`.
+
+Run one test while working:
+
+```bash
+go test ./internal/src/services/ -run TestValidate -v
+```
 
 ## Database migrations
 
