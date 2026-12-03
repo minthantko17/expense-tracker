@@ -1,0 +1,162 @@
+package services
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"expense-tracker/internal/domain/entities"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+// --- Fake Transaction Repository ---
+type fakeTransactionRepo struct {
+	transactionRepository
+
+	tx        entities.Transaction // what to return on success (single)
+	err       error
+	calls     int
+	gotID     int64
+	gotUserID int64
+	gotInput  entities.Input
+
+	txs       []entities.Transaction // what List returns on success
+	summary   entities.Summary       // what Summary returns on success
+	gotFilter entities.ListFilter
+}
+
+func (f *fakeTransactionRepo) Create(ctx context.Context, userID int64, in entities.Input) (entities.Transaction, error) {
+	f.calls++
+	f.gotUserID = userID
+	f.gotInput = in
+	return f.tx, f.err
+}
+
+func (f *fakeTransactionRepo) Update(ctx context.Context, userID int64, id int64, in entities.Input) (entities.Transaction, error) {
+	f.calls++
+	f.gotID = id
+	f.gotUserID = userID
+	f.gotInput = in
+	return f.tx, f.err
+}
+
+func (f *fakeTransactionRepo) List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, error) {
+	f.calls++
+	f.gotUserID = userID
+	f.gotFilter = filter
+	return f.txs, f.err
+}
+
+func (f *fakeTransactionRepo) GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error) {
+	f.calls++
+	f.gotUserID = userID
+	f.gotID = id
+	return f.tx, f.err
+}
+
+func (f *fakeTransactionRepo) Delete(ctx context.Context, userID int64, id int64) error {
+	f.calls++
+	f.gotUserID = userID
+	f.gotID = id
+	return f.err
+}
+
+func (f *fakeTransactionRepo) Summary(ctx context.Context, userID int64) (entities.Summary, error) {
+	f.calls++
+	f.gotUserID = userID
+	return f.summary, f.err
+}
+
+// --- Fake User Repository ---
+type fakeUserRepo struct {
+	userRepository
+
+	user   entities.User // what Create and GetByEmail return on success
+	err    error         // makes Create fail
+	getErr error         // makes GetByEmail fail
+
+	calls          int
+	gotEmail       string
+	gotHash        string
+	gotLookupEmail string
+}
+
+func (f *fakeUserRepo) Create(ctx context.Context, email, passwordHash string) (entities.User, error) {
+	f.calls++
+	f.gotEmail = email
+	f.gotHash = passwordHash
+	return f.user, f.err
+}
+
+func (f *fakeUserRepo) GetByEmail(ctx context.Context, email string) (entities.User, error) {
+	f.gotLookupEmail = email
+	return f.user, f.getErr
+}
+
+// to create mock user with a password hash
+func newUserWithPassword(t *testing.T, id int64, email, password string) entities.User {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return entities.User{ID: id, Email: email, PasswordHash: string(hash)}
+}
+
+// --- Fake Refresh Token Repository ---
+type fakeRefreshTokenRepo struct {
+	refreshTokenRepository
+
+	validToken  entities.RefreshToken // GetValid returns this on success
+	getValidErr error
+	revoked     bool // what Revoke returns on success (false = nothing was revoked)
+	revokeErr   error
+	createErr   error
+
+	createCalls  int
+	gotUserID    int64
+	gotTokenHash string
+	gotExpiresAt time.Time
+	getValidHash string
+	revokeCalls  int
+	revokeHash   string
+}
+
+func (f *fakeRefreshTokenRepo) Create(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) error {
+	f.createCalls++
+	f.gotUserID = userID
+	f.gotTokenHash = tokenHash
+	f.gotExpiresAt = expiresAt
+	return f.createErr
+}
+
+func (f *fakeRefreshTokenRepo) GetValid(ctx context.Context, tokenHash string) (entities.RefreshToken, error) {
+	f.getValidHash = tokenHash
+	return f.validToken, f.getValidErr
+}
+
+func (f *fakeRefreshTokenRepo) Revoke(ctx context.Context, tokenHash string) (bool, error) {
+	f.revokeCalls++
+	f.revokeHash = tokenHash
+	return f.revoked, f.revokeErr
+}
+
+// --- Auth service builder ---
+
+// a fixed clock for tests
+var testNow = time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+
+func newTestAuthService(users userRepository, tokens refreshTokenRepository) *AuthService {
+	dummy, _ := bcrypt.GenerateFromPassword([]byte("dummy"), bcrypt.MinCost)
+	return &AuthService{
+		users:         users,
+		refreshTokens: tokens,
+		jwtSecret:     []byte("test-secret-at-least-32-characters-long"),
+		accessTTL:     15 * time.Minute,
+		refreshTTL:    7 * 24 * time.Hour,
+		dummyHash:     dummy,
+		now:           func() time.Time { return testNow },
+		bcryptCost:    bcrypt.MinCost,
+	}
+}

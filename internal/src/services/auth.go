@@ -37,6 +37,9 @@ type AuthService struct {
 	accessTTL     time.Duration
 	refreshTTL    time.Duration
 	dummyHash     []byte // to compare when email is unknown
+
+	now        func() time.Time // clock
+	bcryptCost int              // bcrypt.DefaultCost in the real app, param is defined to control cost while testing
 }
 
 func NewAuthService(
@@ -53,6 +56,8 @@ func NewAuthService(
 		accessTTL:     accessTTL,
 		refreshTTL:    refreshTTL,
 		dummyHash:     dummy,
+		now:           time.Now,
+		bcryptCost:    bcrypt.DefaultCost,
 	}
 }
 
@@ -64,7 +69,7 @@ func (s *AuthService) Register(ctx context.Context, in entities.Credentials) (en
 	}
 
 	// hash password (return as []byte)
-	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), s.bcryptCost)
 	if err != nil {
 		return entities.User{}, err
 	}
@@ -125,6 +130,7 @@ func (s *AuthService) ParseAccessToken(tokenStr string) (int64, error) {
 		func(t *jwt.Token) (any, error) { return s.jwtSecret, nil }, // defiine which secret key to use for signature verification
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 		jwt.WithExpirationRequired(),
+		jwt.WithTimeFunc(s.now), // library checks "exp" with the provided clock
 	)
 	if err != nil || !token.Valid {
 		return 0, entities.ErrInvalidToken
@@ -141,7 +147,7 @@ func (s *AuthService) ParseAccessToken(tokenStr string) (int64, error) {
 
 // Generate both access and refresh token
 func (s *AuthService) issueTokens(ctx context.Context, userID int64) (entities.TokenPair, error) {
-	now := time.Now().UTC()
+	now := s.now().UTC()
 
 	access, err := s.newAccessToken(userID, now)
 	if err != nil {
