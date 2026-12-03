@@ -38,7 +38,8 @@ type AuthService struct {
 	refreshTTL    time.Duration
 	dummyHash     []byte // to compare when email is unknown
 
-	now func() time.Time // clock
+	now        func() time.Time // clock
+	bcryptCost int              // bcrypt.DefaultCost in the real app, param is defined to control cost while testing
 }
 
 func NewAuthService(
@@ -56,6 +57,7 @@ func NewAuthService(
 		refreshTTL:    refreshTTL,
 		dummyHash:     dummy,
 		now:           time.Now,
+		bcryptCost:    bcrypt.DefaultCost,
 	}
 }
 
@@ -67,7 +69,7 @@ func (s *AuthService) Register(ctx context.Context, in entities.Credentials) (en
 	}
 
 	// hash password (return as []byte)
-	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), s.bcryptCost)
 	if err != nil {
 		return entities.User{}, err
 	}
