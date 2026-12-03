@@ -2,10 +2,15 @@ package services
 
 import (
 	"context"
+	"testing"
+	"time"
 
 	"expense-tracker/internal/domain/entities"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
+// --- Fake Transaction Repository ---
 type fakeTransactionRepo struct {
 	transactionRepository
 
@@ -61,4 +66,97 @@ func (f *fakeTransactionRepo) Summary(ctx context.Context, userID int64) (entiti
 	f.calls++
 	f.gotUserID = userID
 	return f.summary, f.err
+}
+
+// --- Fake User Repository ---
+type fakeUserRepo struct {
+	userRepository
+
+	user   entities.User // what Create and GetByEmail return on success
+	err    error         // makes Create fail
+	getErr error         // makes GetByEmail fail
+
+	calls          int
+	gotEmail       string
+	gotHash        string
+	gotLookupEmail string
+}
+
+func (f *fakeUserRepo) Create(ctx context.Context, email, passwordHash string) (entities.User, error) {
+	f.calls++
+	f.gotEmail = email
+	f.gotHash = passwordHash
+	return f.user, f.err
+}
+
+func (f *fakeUserRepo) GetByEmail(ctx context.Context, email string) (entities.User, error) {
+	f.gotLookupEmail = email
+	return f.user, f.getErr
+}
+
+// to create mock user with a password hash
+func newUserWithPassword(t *testing.T, id int64, email, password string) entities.User {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return entities.User{ID: id, Email: email, PasswordHash: string(hash)}
+}
+
+// --- Fake Refresh Token Repository ---
+type fakeRefreshTokenRepo struct {
+	refreshTokenRepository
+
+	validToken  entities.RefreshToken // GetValid returns this on success
+	getValidErr error
+	revoked     bool // what Revoke returns on success (false = nothing was revoked)
+	revokeErr   error
+	createErr   error
+
+	createCalls  int
+	gotUserID    int64
+	gotTokenHash string
+	gotExpiresAt time.Time
+	getValidHash string
+	revokeCalls  int
+	revokeHash   string
+}
+
+func (f *fakeRefreshTokenRepo) Create(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) error {
+	f.createCalls++
+	f.gotUserID = userID
+	f.gotTokenHash = tokenHash
+	f.gotExpiresAt = expiresAt
+	return f.createErr
+}
+
+func (f *fakeRefreshTokenRepo) GetValid(ctx context.Context, tokenHash string) (entities.RefreshToken, error) {
+	f.getValidHash = tokenHash
+	return f.validToken, f.getValidErr
+}
+
+func (f *fakeRefreshTokenRepo) Revoke(ctx context.Context, tokenHash string) (bool, error) {
+	f.revokeCalls++
+	f.revokeHash = tokenHash
+	return f.revoked, f.revokeErr
+}
+
+// --- Auth service builder ---
+
+// a fixed clock for tests
+var testNow = time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+
+func newTestAuthService(users userRepository, tokens refreshTokenRepository) *AuthService {
+	dummy, _ := bcrypt.GenerateFromPassword([]byte("dummy"), bcrypt.MinCost)
+	return &AuthService{
+		users:         users,
+		refreshTokens: tokens,
+		jwtSecret:     []byte("test-secret-at-least-32-characters-long"),
+		accessTTL:     15 * time.Minute,
+		refreshTTL:    7 * 24 * time.Hour,
+		dummyHash:     dummy,
+		now:           func() time.Time { return testNow },
+		bcryptCost:    bcrypt.MinCost,
+	}
 }

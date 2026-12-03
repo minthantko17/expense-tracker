@@ -1,12 +1,17 @@
 package services
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"expense-tracker/internal/domain/entities"
+
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // TestIsVisibleASCII: 8 frames.
@@ -235,5 +240,416 @@ func TestValidateCredentials(t *testing.T) {
 				t.Errorf("email = %q, want %q", gotEmail, tc.wantEmail)
 			}
 		})
+	}
+}
+
+// TestRegister: 5 frames (I1 x R1 done here)
+func TestRegister_SavesUserWithHashedPassword(t *testing.T) {
+	saved := entities.User{ID: 1, Email: "user@example.com"}
+	users := &fakeUserRepo{user: saved}
+	svc := newTestAuthService(users, nil)
+
+	got, err := svc.Register(context.Background(),
+		entities.Credentials{Email: "user@example.com", Password: "my-password-123!"})
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != saved {
+		t.Errorf("got %+v, want %+v", got, saved)
+	}
+	if users.gotEmail != "user@example.com" {
+		t.Errorf("repository got email %q", users.gotEmail)
+	}
+
+	// the password must be stored as a bcrypt hash, never as plain text
+	if users.gotHash == "my-password-123!" {
+		t.Fatal("password was stored in plain text")
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(users.gotHash), []byte("my-password-123!")); err != nil {
+		t.Errorf("stored value is not a bcrypt hash of the password: %v", err)
+	}
+}
+
+func TestRegister_ProvideRawEmailRepoGetNormalizedEmail(t *testing.T) { // I2
+	users := &fakeUserRepo{}
+	svc := newTestAuthService(users, nil)
+
+	_, err := svc.Register(context.Background(),
+		entities.Credentials{Email: "  User@Example.COM  ", Password: "my-password-123!"})
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if users.gotEmail != "user@example.com" {
+		t.Errorf("repository got email %q, want %q", users.gotEmail, "user@example.com")
+	}
+}
+
+func TestRegister_InvalidInputDoesNotCallRepo(t *testing.T) { // I3
+	users := &fakeUserRepo{}
+	svc := newTestAuthService(users, nil)
+
+	_, err := svc.Register(context.Background(),
+		entities.Credentials{Email: "user@example.com", Password: "short"})
+
+	var ve *entities.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("expected a ValidationError, received %v", err)
+	}
+	if users.calls != 0 {
+		t.Errorf("repository was called %d times, want 0", users.calls)
+	}
+}
+
+func TestRegister_EmailTaken(t *testing.T) { // R2
+	users := &fakeUserRepo{err: entities.ErrEmailTaken}
+	svc := newTestAuthService(users, nil)
+
+	got, err := svc.Register(context.Background(),
+		entities.Credentials{Email: "user@example.com", Password: "my-password-123!"})
+
+	if !errors.Is(err, entities.ErrEmailTaken) {
+		t.Fatalf("error = %v, want %v", err, entities.ErrEmailTaken)
+	}
+	if got != (entities.User{}) {
+		t.Errorf("got %+v, want an empty user", got)
+	}
+}
+
+func TestRegister_RepoErrorIsReturned(t *testing.T) { // R3
+	mockError := errors.New("mock-db-error")
+	users := &fakeUserRepo{err: mockError}
+	svc := newTestAuthService(users, nil)
+
+	got, err := svc.Register(context.Background(),
+		entities.Credentials{Email: "user@example.com", Password: "my-password-123!"})
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
+	}
+	if got != (entities.User{}) {
+		t.Errorf("got %+v, want an empty user", got)
+	}
+}
+
+// TestLogin: 6 frames
+func TestLogin_ValidCaseReturnsTokenPair(t *testing.T) { // U1 x W1 x M1 x T1
+	user := newUserWithPassword(t, 5, "user@example.com", "my-password-123!")
+	users := &fakeUserRepo{user: user}
+	tokens := &fakeRefreshTokenRepo{}
+	svc := newTestAuthService(users, tokens)
+
+	pair, err := svc.Login(context.Background(),
+		entities.Credentials{Email: "user@example.com", Password: "my-password-123!"})
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// access token: for user 5, and accepted by ParseAccessToken
+	id, err := svc.ParseAccessToken(pair.AccessToken)
+	if err != nil || id != 5 {
+		t.Errorf("ParseAccessToken = %d, %v; want 5, nil", id, err)
+	}
+	if pair.ExpiresIn != 900 {
+		t.Errorf("ExpiresIn = %d, want 900 (15 minutes)", pair.ExpiresIn)
+	}
+
+	// refresh token: 43 characters, and only its hash is stored
+	if len(pair.RefreshToken) != 43 {
+		t.Errorf("refresh token length = %d, want 43", len(pair.RefreshToken))
+	}
+	if tokens.gotTokenHash != hashToken(pair.RefreshToken) {
+		t.Errorf("stored hash = %q, want the hash of the refresh token", tokens.gotTokenHash)
+	}
+	if tokens.gotUserID != 5 {
+		t.Errorf("stored for user %d, want 5", tokens.gotUserID)
+	}
+	if want := testNow.Add(7 * 24 * time.Hour); !tokens.gotExpiresAt.Equal(want) {
+		t.Errorf("expires_at = %v, want %v", tokens.gotExpiresAt, want)
+	}
+}
+
+func TestLogin_NormalizesEmail(t *testing.T) { // M2
+	user := newUserWithPassword(t, 5, "user@example.com", "my-password-123!")
+	users := &fakeUserRepo{user: user}
+	svc := newTestAuthService(users, &fakeRefreshTokenRepo{})
+
+	_, err := svc.Login(context.Background(),
+		entities.Credentials{Email: "  User@Example.COM ", Password: "my-password-123!"})
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if users.gotLookupEmail != "user@example.com" {
+		t.Errorf("repository was asked for %q, want %q", users.gotLookupEmail, "user@example.com")
+	}
+}
+
+func TestLogin_UnknownEmail(t *testing.T) { // U2
+	users := &fakeUserRepo{getErr: entities.ErrUserNotFound}
+	tokens := &fakeRefreshTokenRepo{}
+	svc := newTestAuthService(users, tokens)
+
+	pair, err := svc.Login(context.Background(),
+		entities.Credentials{Email: "nobody@example.com", Password: "my-password-123!"})
+
+	if !errors.Is(err, entities.ErrInvalidCredentials) {
+		t.Fatalf("error = %v, want %v", err, entities.ErrInvalidCredentials)
+	}
+	if pair != (entities.TokenPair{}) {
+		t.Errorf("got %+v, want an empty token pair", pair)
+	}
+	if tokens.createCalls != 0 {
+		t.Errorf("a refresh token was created (%d times)", tokens.createCalls)
+	}
+}
+
+func TestLogin_UserLookupFails(t *testing.T) { // U3
+	mockError := errors.New("mock-db-error")
+	users := &fakeUserRepo{getErr: mockError}
+	svc := newTestAuthService(users, &fakeRefreshTokenRepo{})
+
+	_, err := svc.Login(context.Background(),
+		entities.Credentials{Email: "user@example.com", Password: "my-password-123!"})
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
+	}
+	if errors.Is(err, entities.ErrInvalidCredentials) {
+		t.Error("a database failure must not look like a wrong password")
+	}
+}
+
+func TestLogin_WrongPassword(t *testing.T) { // W2
+	user := newUserWithPassword(t, 5, "user@example.com", "my-password-123!")
+	users := &fakeUserRepo{user: user}
+	tokens := &fakeRefreshTokenRepo{}
+	svc := newTestAuthService(users, tokens)
+
+	pair, err := svc.Login(context.Background(),
+		entities.Credentials{Email: "user@example.com", Password: "another-password-1"})
+
+	if !errors.Is(err, entities.ErrInvalidCredentials) {
+		t.Fatalf("error = %v, want %v", err, entities.ErrInvalidCredentials)
+	}
+	if pair != (entities.TokenPair{}) {
+		t.Errorf("got %+v, want an empty token pair", pair)
+	}
+	if tokens.createCalls != 0 {
+		t.Errorf("a refresh token was created (%d times)", tokens.createCalls)
+	}
+}
+
+func TestLogin_SavingRefreshTokenFails(t *testing.T) { // T2
+	mockError := errors.New("mock-db-error")
+	user := newUserWithPassword(t, 5, "user@example.com", "my-password-123!")
+	users := &fakeUserRepo{user: user}
+	tokens := &fakeRefreshTokenRepo{createErr: mockError}
+	svc := newTestAuthService(users, tokens)
+
+	pair, err := svc.Login(context.Background(),
+		entities.Credentials{Email: "user@example.com", Password: "my-password-123!"})
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
+	}
+	if pair != (entities.TokenPair{}) {
+		t.Errorf("got %+v, want an empty token pair", pair)
+	}
+}
+
+// signs an access token the same way the service does, with the key you choose
+func signToken(t *testing.T, key string, claims jwt.RegisteredClaims) string {
+	t.Helper()
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+// TestParseAccessToken: 3 frames
+func TestParseAccessToken(t *testing.T) {
+	const testSecret = "test-secret-at-least-32-characters-long" // same as newTestAuthService
+	claims := jwt.RegisteredClaims{
+		Subject:   "7",
+		IssuedAt:  jwt.NewNumericDate(testNow),
+		ExpiresAt: jwt.NewNumericDate(testNow.Add(15 * time.Minute)),
+	}
+
+	t.Run("A1 valid token", func(t *testing.T) {
+		svc := newTestAuthService(&fakeUserRepo{}, nil)
+
+		id, err := svc.ParseAccessToken(signToken(t, testSecret, claims))
+
+		if err != nil || id != 7 {
+			t.Errorf("got %d, %v; want 7, nil", id, err)
+		}
+	})
+
+	t.Run("A2 expired token", func(t *testing.T) {
+		svc := newTestAuthService(&fakeUserRepo{}, nil)
+		svc.now = func() time.Time { return testNow.Add(16 * time.Minute) } // 1 minute after expiry
+
+		_, err := svc.ParseAccessToken(signToken(t, testSecret, claims))
+
+		if !errors.Is(err, entities.ErrInvalidToken) {
+			t.Errorf("error = %v, want %v", err, entities.ErrInvalidToken)
+		}
+	})
+
+	t.Run("A3 signed with a different secret", func(t *testing.T) {
+		svc := newTestAuthService(&fakeUserRepo{}, nil)
+
+		_, err := svc.ParseAccessToken(signToken(t, "a-different-secret-also-32-characters!", claims))
+
+		if !errors.Is(err, entities.ErrInvalidToken) {
+			t.Errorf("error = %v, want %v", err, entities.ErrInvalidToken)
+		}
+	})
+}
+
+// TestRefresh: 5 frames
+func TestRefresh_ValidTokenRevoked(t *testing.T) { // G1 x V1
+	tokens := &fakeRefreshTokenRepo{
+		validToken: entities.RefreshToken{ID: 1, UserID: 5},
+		revoked:    true,
+	}
+	svc := newTestAuthService(&fakeUserRepo{}, tokens)
+	const raw = "raw-refresh-token"
+
+	pair, err := svc.Refresh(context.Background(), raw)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// the old token is looked up and revoked by its hash
+	if tokens.getValidHash != hashToken(raw) || tokens.revokeHash != hashToken(raw) {
+		t.Errorf("looked up %q and revoked %q, want both %q", tokens.getValidHash, tokens.revokeHash, hashToken(raw))
+	}
+	if tokens.revokeCalls != 1 {
+		t.Errorf("revoke called %d times, want 1", tokens.revokeCalls)
+	}
+	// a NEW pair for the token's user
+	if id, err := svc.ParseAccessToken(pair.AccessToken); err != nil || id != 5 {
+		t.Errorf("ParseAccessToken = %d, %v; want 5, nil", id, err)
+	}
+	if pair.RefreshToken == raw || len(pair.RefreshToken) != 43 {
+		t.Errorf("new refresh token %q is not a new 43-character token", pair.RefreshToken)
+	}
+	if tokens.createCalls != 1 || tokens.gotUserID != 5 || tokens.gotTokenHash != hashToken(pair.RefreshToken) {
+		t.Errorf("new token not stored correctly: calls=%d user=%d hash=%q", tokens.createCalls, tokens.gotUserID, tokens.gotTokenHash)
+	}
+}
+
+func TestRefresh_TokenNotValid(t *testing.T) { // G2
+	tokens := &fakeRefreshTokenRepo{getValidErr: entities.ErrInvalidToken}
+	svc := newTestAuthService(&fakeUserRepo{}, tokens)
+
+	pair, err := svc.Refresh(context.Background(), "raw-refresh-token")
+
+	if !errors.Is(err, entities.ErrInvalidToken) {
+		t.Fatalf("error = %v, want %v", err, entities.ErrInvalidToken)
+	}
+	if pair != (entities.TokenPair{}) {
+		t.Errorf("got %+v, want an empty token pair", pair)
+	}
+	if tokens.revokeCalls != 0 || tokens.createCalls != 0 {
+		t.Errorf("revoke called %d times, create called %d times; want 0 and 0", tokens.revokeCalls, tokens.createCalls)
+	}
+}
+
+func TestRefresh_LookupFails(t *testing.T) { // G3
+	mockError := errors.New("mock-db-error")
+	tokens := &fakeRefreshTokenRepo{getValidErr: mockError}
+	svc := newTestAuthService(&fakeUserRepo{}, tokens)
+
+	_, err := svc.Refresh(context.Background(), "raw-refresh-token")
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
+	}
+	if tokens.revokeCalls != 0 || tokens.createCalls != 0 {
+		t.Errorf("revoke called %d times, create called %d times; want 0 and 0", tokens.revokeCalls, tokens.createCalls)
+	}
+}
+
+func TestRefresh_NothingRevoked(t *testing.T) { // V2: someone used the token a moment earlier
+	tokens := &fakeRefreshTokenRepo{
+		validToken: entities.RefreshToken{ID: 1, UserID: 5},
+		revoked:    false,
+	}
+	svc := newTestAuthService(&fakeUserRepo{}, tokens)
+
+	pair, err := svc.Refresh(context.Background(), "raw-refresh-token")
+
+	if !errors.Is(err, entities.ErrInvalidToken) {
+		t.Fatalf("error = %v, want %v", err, entities.ErrInvalidToken)
+	}
+	if pair != (entities.TokenPair{}) {
+		t.Errorf("got %+v, want an empty token pair", pair)
+	}
+	if tokens.createCalls != 0 {
+		t.Errorf("a new token was created (%d times)", tokens.createCalls)
+	}
+}
+
+func TestRefresh_RevokeFails(t *testing.T) { // V3
+	mockError := errors.New("mock-db-error")
+	tokens := &fakeRefreshTokenRepo{
+		validToken: entities.RefreshToken{ID: 1, UserID: 5},
+		revokeErr:  mockError,
+	}
+	svc := newTestAuthService(&fakeUserRepo{}, tokens)
+
+	_, err := svc.Refresh(context.Background(), "raw-refresh-token")
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
+	}
+	if tokens.createCalls != 0 {
+		t.Errorf("a new token was created (%d times)", tokens.createCalls)
+	}
+}
+
+// TestLogout: 3 frames
+func TestLogout_RevokesByHash(t *testing.T) { // V1
+	tokens := &fakeRefreshTokenRepo{revoked: true}
+	svc := newTestAuthService(&fakeUserRepo{}, tokens)
+	const raw = "raw-refresh-token"
+
+	err := svc.Logout(context.Background(), raw)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens.revokeHash == raw {
+		t.Error("the raw token was sent to the repository")
+	}
+	if tokens.revokeHash != hashToken(raw) {
+		t.Errorf("revoked %q, want %q", tokens.revokeHash, hashToken(raw))
+	}
+}
+
+func TestLogout_NothingToRevokeIsNotAnError(t *testing.T) { // V2
+	tokens := &fakeRefreshTokenRepo{revoked: false}
+	svc := newTestAuthService(&fakeUserRepo{}, tokens)
+
+	if err := svc.Logout(context.Background(), "raw-refresh-token"); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestLogout_RepoErrorIsReturned(t *testing.T) { // V3
+	mockError := errors.New("mock-db-error")
+	tokens := &fakeRefreshTokenRepo{revokeErr: mockError}
+	svc := newTestAuthService(&fakeUserRepo{}, tokens)
+
+	err := svc.Logout(context.Background(), "raw-refresh-token")
+
+	if !errors.Is(err, mockError) {
+		t.Fatalf("error = %v, want %v", err, mockError)
 	}
 }
