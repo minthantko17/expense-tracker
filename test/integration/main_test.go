@@ -1,6 +1,6 @@
 //go:build integration
 
-package repositories
+package integration
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	_ "github.com/go-sql-driver/mysql" // registers "mysql" driver for sql.Open
 	"github.com/testcontainers/testcontainers-go"
 	tcmysql "github.com/testcontainers/testcontainers-go/modules/mysql"
 )
@@ -28,7 +29,7 @@ func run(m *testing.M) int {
 	ctx := context.Background()
 
 	// db creation & migration scripts
-	scripts, err := filepath.Glob("../../../migrations/*.up.sql")
+	scripts, err := filepath.Glob("../../migrations/*.up.sql")
 	if err != nil || len(scripts) == 0 {
 		log.Printf("cannot find the migration files: %v", err)
 		return 1

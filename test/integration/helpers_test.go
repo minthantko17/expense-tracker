@@ -1,6 +1,6 @@
 //go:build integration
 
-package repositories
+package integration
 
 import (
 	"database/sql"

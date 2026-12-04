@@ -1,6 +1,6 @@
 //go:build integration
 
-package repositories
+package integration
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"expense-tracker/internal/domain/entities"
+	"expense-tracker/internal/domain/repositories"
 )
 
 // ids returns the ids of the transactions, in the same order.
@@ -27,7 +28,7 @@ func TestTransactionRepo_Create_SavesIncome(t *testing.T) { // U1 x T1 x A2 x L1
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
 	other := seedUser(t, "other@example.com")
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 	in := entities.Input{Title: "Salary", Amount: 1234, Type: entities.Income, Note: "december"}
 
 	got, err := repo.Create(context.Background(), me, in)
@@ -58,7 +59,7 @@ func TestTransactionRepo_Create_SavesIncome(t *testing.T) { // U1 x T1 x A2 x L1
 func TestTransactionRepo_Create_SavesExpense(t *testing.T) { // T2
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 	in := sampleTransactionInput()
 	in.Type = entities.Expense
 
@@ -75,7 +76,7 @@ func TestTransactionRepo_Create_SavesExpense(t *testing.T) { // T2
 func TestTransactionRepo_Create_AmountOne(t *testing.T) { // A1
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 	in := sampleTransactionInput()
 	in.Amount = 1
 
@@ -92,7 +93,7 @@ func TestTransactionRepo_Create_AmountOne(t *testing.T) { // A1
 func TestTransactionRepo_Create_Title255Characters(t *testing.T) { // L2
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 	in := sampleTransactionInput()
 	in.Title = strings.Repeat("a", 255)
 
@@ -109,7 +110,7 @@ func TestTransactionRepo_Create_Title255Characters(t *testing.T) { // L2
 func TestTransactionRepo_Create_EmptyNote(t *testing.T) { // N2
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 	in := sampleTransactionInput()
 	in.Note = ""
 
@@ -160,7 +161,7 @@ func TestTransactionRepo_Create_UnknownUser(t *testing.T) { // U2
 // Checks that Create returns an error, an empty transaction, and saved nothing.
 func assertCreateRefused(t *testing.T, userID int64, in entities.Input) {
 	t.Helper()
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.Create(context.Background(), userID, in)
 
@@ -182,7 +183,7 @@ func TestTransactionRepo_GetByID_OnlyMyRowExists(t *testing.T) { // G1 x O1
 	me := seedUser(t, "me@example.com")
 	createdAt := hoursAgo(1)
 	id := seedTransaction(t, me, sampleTransactionInput(), createdAt)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.GetByID(context.Background(), me, id)
 
@@ -207,7 +208,7 @@ func TestTransactionRepo_GetByID_ReturnsTheRightRow(t *testing.T) { // G1 x O2
 	wanted.Title = "Wanted"
 	wantID := seedTransaction(t, me, wanted, hoursAgo(2))
 	seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.GetByID(context.Background(), me, wantID)
 
@@ -223,7 +224,7 @@ func TestTransactionRepo_GetByID_UnknownID(t *testing.T) { // G2
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
 	lastID := seedTransaction(t, me, sampleTransactionInput(), hoursAgo(1))
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.GetByID(context.Background(), me, lastID+1000) // nobody has this id
 
@@ -240,7 +241,7 @@ func TestTransactionRepo_GetByID_OtherUsersRow(t *testing.T) { // G3
 	me := seedUser(t, "me@example.com")
 	other := seedUser(t, "other@example.com")
 	othersID := seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.GetByID(context.Background(), me, othersID)
 
@@ -274,7 +275,7 @@ func TestTransactionRepo_List_NoRows(t *testing.T) { // R1
 	me := seedUser(t, "me@example.com")
 	other := seedUser(t, "other@example.com")
 	seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.List(context.Background(), me, entities.ListFilter{})
 
@@ -294,7 +295,7 @@ func TestTransactionRepo_List_NoFilter(t *testing.T) { // R2 x X2 x F1
 	me := seedUser(t, "me@example.com")
 	other := seedUser(t, "other@example.com")
 	income, oldExpense, newExpense := seedListRows(t, me, other)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.List(context.Background(), me, entities.ListFilter{})
 
@@ -312,7 +313,7 @@ func TestTransactionRepo_List_FilterIncome(t *testing.T) { // R2 x X2 x F2
 	me := seedUser(t, "me@example.com")
 	other := seedUser(t, "other@example.com")
 	income, _, _ := seedListRows(t, me, other)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.List(context.Background(), me, entities.ListFilter{Type: entities.Income})
 
@@ -329,7 +330,7 @@ func TestTransactionRepo_List_FilterExpense(t *testing.T) { // R2 x X2 x F3
 	me := seedUser(t, "me@example.com")
 	other := seedUser(t, "other@example.com")
 	_, oldExpense, newExpense := seedListRows(t, me, other)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.List(context.Background(), me, entities.ListFilter{Type: entities.Expense})
 
@@ -349,7 +350,7 @@ func TestTransactionRepo_List_SameSecondHigherIDFirst(t *testing.T) { // R3
 	first := seedTransaction(t, me, sampleTransactionInput(), sameTime)
 	second := seedTransaction(t, me, sampleTransactionInput(), sameTime)
 	third := seedTransaction(t, me, sampleTransactionInput(), sameTime)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.List(context.Background(), me, entities.ListFilter{})
 
@@ -368,7 +369,7 @@ func TestTransactionRepo_List_FilterWithNoMatch(t *testing.T) { // F4
 	exp := sampleTransactionInput()
 	exp.Type = entities.Expense
 	seedTransaction(t, me, exp, hoursAgo(1))
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.List(context.Background(), me, entities.ListFilter{Type: entities.Income})
 
@@ -392,7 +393,7 @@ func TestTransactionRepo_Update_ChangesMyRow(t *testing.T) { // W1 x V1
 	id := seedTransaction(t, me, sampleTransactionInput(), createdAt)
 	untouchedID := seedTransaction(t, me, sampleTransactionInput(), hoursAgo(1))
 	untouchedBefore := storedTransaction(t, untouchedID)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 	in := entities.Input{Title: "Salary", Amount: 999, Type: entities.Income, Note: "changed"}
 
 	got, err := repo.Update(context.Background(), me, id, in)
@@ -422,7 +423,7 @@ func TestTransactionRepo_Update_SameValues(t *testing.T) { // V2
 	me := seedUser(t, "me@example.com")
 	id := seedTransaction(t, me, sampleTransactionInput(), hoursAgo(1))
 	before := storedTransaction(t, id)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.Update(context.Background(), me, id, sampleTransactionInput())
 
@@ -439,7 +440,7 @@ func TestTransactionRepo_Update_AmountZero(t *testing.T) { // V3
 	me := seedUser(t, "me@example.com")
 	id := seedTransaction(t, me, sampleTransactionInput(), hoursAgo(1))
 	before := storedTransaction(t, id)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 	in := sampleTransactionInput()
 	in.Title = "Should not be saved"
 	in.Amount = 0
@@ -464,7 +465,7 @@ func TestTransactionRepo_Update_UnknownID(t *testing.T) { // W2
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
 	lastID := seedTransaction(t, me, sampleTransactionInput(), hoursAgo(1))
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.Update(context.Background(), me, lastID+1000, sampleTransactionInput()) // nobody has this id
 
@@ -482,7 +483,7 @@ func TestTransactionRepo_Update_OtherUsersRow(t *testing.T) { // W3
 	other := seedUser(t, "other@example.com")
 	othersID := seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
 	before := storedTransaction(t, othersID)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 	in := entities.Input{Title: "Hijacked", Amount: 1, Type: entities.Income, Note: "mine now"}
 
 	got, err := repo.Update(context.Background(), me, othersID, in)
@@ -507,7 +508,7 @@ func TestTransactionRepo_Delete_MyRow(t *testing.T) { // D1
 	id := seedTransaction(t, me, sampleTransactionInput(), hoursAgo(2))
 	myOtherID := seedTransaction(t, me, sampleTransactionInput(), hoursAgo(1))
 	othersID := seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	err := repo.Delete(context.Background(), me, id)
 
@@ -528,7 +529,7 @@ func TestTransactionRepo_Delete_UnknownID(t *testing.T) { // D2
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
 	lastID := seedTransaction(t, me, sampleTransactionInput(), hoursAgo(1))
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	err := repo.Delete(context.Background(), me, lastID+1000) // nobody has this id
 
@@ -545,7 +546,7 @@ func TestTransactionRepo_Delete_OtherUsersRow(t *testing.T) { // D3
 	me := seedUser(t, "me@example.com")
 	other := seedUser(t, "other@example.com")
 	othersID := seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	err := repo.Delete(context.Background(), me, othersID)
 
@@ -570,7 +571,7 @@ func TestTransactionRepo_Summary_NoRows(t *testing.T) { // S1
 	me := seedUser(t, "me@example.com")
 	other := seedUser(t, "other@example.com")
 	seedAmount(t, other, entities.Income, 500)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.Summary(context.Background(), me)
 
@@ -587,7 +588,7 @@ func TestTransactionRepo_Summary_OnlyIncome(t *testing.T) { // S2
 	me := seedUser(t, "me@example.com")
 	seedAmount(t, me, entities.Income, 100)
 	seedAmount(t, me, entities.Income, 250)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.Summary(context.Background(), me)
 
@@ -604,7 +605,7 @@ func TestTransactionRepo_Summary_OnlyExpense(t *testing.T) { // S3
 	me := seedUser(t, "me@example.com")
 	seedAmount(t, me, entities.Expense, 100)
 	seedAmount(t, me, entities.Expense, 250)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.Summary(context.Background(), me)
 
@@ -626,7 +627,7 @@ func TestTransactionRepo_Summary_BothTypesIgnoresOtherUsers(t *testing.T) { // S
 	seedAmount(t, me, entities.Expense, 4)
 	seedAmount(t, other, entities.Income, 70000)
 	seedAmount(t, other, entities.Expense, 8000)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.Summary(context.Background(), me)
 
@@ -647,7 +648,7 @@ func TestTransactionRepo_Summary_AmountsAboveInt32(t *testing.T) { // S5
 	seedAmount(t, me, entities.Income, 3_000_000_000)
 	seedAmount(t, me, entities.Income, 3_000_000_000)
 	seedAmount(t, me, entities.Expense, 5_000_000_000)
-	repo := NewTransactionRepository(testDB)
+	repo := repositories.NewTransactionRepository(testDB)
 
 	got, err := repo.Summary(context.Background(), me)
 

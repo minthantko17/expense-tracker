@@ -1,6 +1,6 @@
 //go:build integration
 
-package repositories
+package integration
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"expense-tracker/internal/domain/entities"
+	"expense-tracker/internal/domain/repositories"
 )
 
 // TestUserRepo GetByID: 3 frames
@@ -17,7 +18,7 @@ func TestUserRepo_GetByID_ReturnsTheRightUser(t *testing.T) { // D1 x I1
 	seedUser(t, "first@example.com")
 	wantID := seedUser(t, "wanted@example.com")
 	seedUser(t, "last@example.com")
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	got, err := repo.GetByID(context.Background(), wantID)
 
@@ -42,7 +43,7 @@ func TestUserRepo_GetByID_UnknownID(t *testing.T) { // I2
 	resetTables(t)
 	seedUser(t, "first@example.com")
 	lastID := seedUser(t, "last@example.com")
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	got, err := repo.GetByID(context.Background(), lastID+1000) // nobody has this id
 
@@ -57,7 +58,7 @@ func TestUserRepo_GetByID_UnknownID(t *testing.T) { // I2
 func TestUserRepo_GetByID_ZeroID(t *testing.T) { // I3
 	resetTables(t)
 	seedUser(t, "first@example.com")
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	got, err := repo.GetByID(context.Background(), 0)
 
@@ -74,7 +75,7 @@ func TestUserRepo_GetByID_ZeroID(t *testing.T) { // I3
 func TestUserRepo_GetByEmail_OnlyWantedUserExists(t *testing.T) { // D2 x C1
 	resetTables(t)
 	wantID := seedUser(t, "user@example.com")
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	got, err := repo.GetByEmail(context.Background(), "user@example.com")
 
@@ -100,7 +101,7 @@ func TestUserRepo_GetByEmail_ReturnsTheRightUserFromRepo(t *testing.T) { // D3
 	seedUser(t, "first@example.com")
 	wantID := seedUser(t, "wanted@example.com")
 	seedUser(t, "last@example.com")
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	got, err := repo.GetByEmail(context.Background(), "wanted@example.com")
 
@@ -114,7 +115,7 @@ func TestUserRepo_GetByEmail_ReturnsTheRightUserFromRepo(t *testing.T) { // D3
 
 func TestUserRepo_GetByEmail_EmptyTable(t *testing.T) { // D1
 	resetTables(t)
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	got, err := repo.GetByEmail(context.Background(), "user@example.com")
 
@@ -130,7 +131,7 @@ func TestUserRepo_GetByEmail_OnlyOtherUsersExist(t *testing.T) { // D4
 	resetTables(t)
 	seedUser(t, "first@example.com")
 	seedUser(t, "last@example.com")
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	got, err := repo.GetByEmail(context.Background(), "wanted@example.com")
 
@@ -145,7 +146,7 @@ func TestUserRepo_GetByEmail_OnlyOtherUsersExist(t *testing.T) { // D4
 func TestUserRepo_GetByEmail_IgnoresLetterCase(t *testing.T) { // C2
 	resetTables(t)
 	wantID := seedUser(t, "user@example.com")
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	got, err := repo.GetByEmail(context.Background(), "USER@Example.COM")
 
@@ -164,7 +165,7 @@ func TestUserRepo_GetByEmail_IgnoresLetterCase(t *testing.T) { // C2
 
 func TestUserRepo_Create_SavesUser(t *testing.T) { // D1 x E1
 	resetTables(t)
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	created, err := repo.Create(context.Background(), "new@example.com", "some-hash")
 
@@ -194,7 +195,7 @@ func TestUserRepo_Create_SavesUser(t *testing.T) { // D1 x E1
 func TestUserRepo_Create_DuplicateEmail(t *testing.T) { // D2 x E2
 	resetTables(t)
 	existingID := seedUser(t, "user@example.com")
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	got, err := repo.Create(context.Background(), "user@example.com", "another-hash")
 
@@ -210,7 +211,7 @@ func TestUserRepo_Create_DuplicateEmail(t *testing.T) { // D2 x E2
 func TestUserRepo_Create_DuplicateEmailWithOtherCase(t *testing.T) { // D2 x E3
 	resetTables(t)
 	existingID := seedUser(t, "user@example.com")
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 
 	got, err := repo.Create(context.Background(), "USER@Example.COM", "another-hash")
 
@@ -225,7 +226,7 @@ func TestUserRepo_Create_DuplicateEmailWithOtherCase(t *testing.T) { // D2 x E3
 
 func TestUserRepo_Create_Email255Characters(t *testing.T) { // D1 x E4
 	resetTables(t)
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 	email := strings.Repeat("a", 243) + "@example.com" // 255 characters, the longest the column allows
 
 	created, err := repo.Create(context.Background(), email, "some-hash")
@@ -240,7 +241,7 @@ func TestUserRepo_Create_Email255Characters(t *testing.T) { // D1 x E4
 
 func TestUserRepo_Create_Email256Characters(t *testing.T) { // D1 x E5
 	resetTables(t)
-	repo := NewUserRepository(testDB)
+	repo := repositories.NewUserRepository(testDB)
 	email := strings.Repeat("a", 244) + "@example.com" // 256 characters, one too many
 
 	got, err := repo.Create(context.Background(), email, "some-hash")
@@ -260,7 +261,7 @@ func TestUserRepo_Create_Email256Characters(t *testing.T) { // D1 x E5
 }
 
 // Checks that a failed Create left the table as it was: exactly one user, still with the seeded hash
-func assertOneUnchangedUser(t *testing.T, repo *UserRepository, id int64) {
+func assertOneUnchangedUser(t *testing.T, repo *repositories.UserRepository, id int64) {
 	t.Helper()
 	if n := countUsers(t); n != 1 {
 		t.Errorf("users table has %d rows, want 1", n)

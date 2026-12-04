@@ -1,6 +1,6 @@
 //go:build integration
 
-package repositories
+package integration
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"expense-tracker/internal/domain/entities"
+	"expense-tracker/internal/domain/repositories"
 )
 
 // TestRefreshTokenRepo GetValid: 5 frames
@@ -17,7 +18,7 @@ func TestRefreshTokenRepo_GetValid_ReturnsValidToken(t *testing.T) { // T1 x O1
 	userID := seedUser(t, "user@example.com")
 	expiresAt := inOneHour()
 	tokenID := seedRefreshToken(t, userID, tokenHash("a"), expiresAt, false)
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	got, err := repo.GetValid(context.Background(), tokenHash("a"))
 
@@ -43,7 +44,7 @@ func TestRefreshTokenRepo_GetValid_ReturnsTheRightTokenWithRepoHavingOtherTokens
 	seedRefreshToken(t, otherUser1, tokenHash("b"), inOneHour(), false)
 	wantID := seedRefreshToken(t, owner, tokenHash("a"), inOneHour(), false)
 	seedRefreshToken(t, otherUser2, tokenHash("c"), inOneHour(), false)
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	got, err := repo.GetValid(context.Background(), tokenHash("a"))
 
@@ -59,7 +60,7 @@ func TestRefreshTokenRepo_GetValid_UnknownHash(t *testing.T) { // T2
 	resetTables(t)
 	userID := seedUser(t, "user@example.com")
 	seedRefreshToken(t, userID, tokenHash("a"), inOneHour(), false)
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	got, err := repo.GetValid(context.Background(), tokenHash("b"))
 
@@ -75,7 +76,7 @@ func TestRefreshTokenRepo_GetValid_RevokedToken(t *testing.T) { // T3
 	resetTables(t)
 	userID := seedUser(t, "user@example.com")
 	seedRefreshToken(t, userID, tokenHash("a"), inOneHour(), true) // revoked
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	got, err := repo.GetValid(context.Background(), tokenHash("a"))
 
@@ -91,7 +92,7 @@ func TestRefreshTokenRepo_GetValid_ExpiredToken(t *testing.T) { // T4
 	resetTables(t)
 	userID := seedUser(t, "user@example.com")
 	seedRefreshToken(t, userID, tokenHash("a"), oneHourAgo(), false) // not revoked, but expired
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	got, err := repo.GetValid(context.Background(), tokenHash("a"))
 
@@ -109,7 +110,7 @@ func TestRefreshTokenRepo_Revoke_ActiveToken(t *testing.T) { // R1 x O1
 	resetTables(t)
 	userID := seedUser(t, "user@example.com")
 	seedRefreshToken(t, userID, tokenHash("a"), inOneHour(), false)
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	revoked, err := repo.Revoke(context.Background(), tokenHash("a"))
 
@@ -129,7 +130,7 @@ func TestRefreshTokenRepo_Revoke_LeavesOtherTokensValid(t *testing.T) { // R1 x 
 	userID := seedUser(t, "user@example.com")
 	seedRefreshToken(t, userID, tokenHash("a"), inOneHour(), false)
 	seedRefreshToken(t, userID, tokenHash("b"), inOneHour(), false)
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	revoked, err := repo.Revoke(context.Background(), tokenHash("a"))
 
@@ -146,7 +147,7 @@ func TestRefreshTokenRepo_Revoke_AlreadyRevoked(t *testing.T) { // R2
 	userID := seedUser(t, "user@example.com")
 	seedRefreshToken(t, userID, tokenHash("a"), inOneHour(), true)
 	before := revokedAtOf(t, tokenHash("a"))
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	revoked, err := repo.Revoke(context.Background(), tokenHash("a"))
 
@@ -164,7 +165,7 @@ func TestRefreshTokenRepo_Revoke_AlreadyRevoked(t *testing.T) { // R2
 
 func TestRefreshTokenRepo_Revoke_UnknownHash(t *testing.T) { // R3
 	resetTables(t)
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	revoked, err := repo.Revoke(context.Background(), tokenHash("a"))
 
@@ -180,7 +181,7 @@ func TestRefreshTokenRepo_Revoke_ExpiredToken(t *testing.T) { // R4
 	resetTables(t)
 	userID := seedUser(t, "user@example.com")
 	seedRefreshToken(t, userID, tokenHash("a"), oneHourAgo(), false)
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	revoked, err := repo.Revoke(context.Background(), tokenHash("a"))
 
@@ -198,7 +199,7 @@ func TestRefreshTokenRepo_Create_SavesToken(t *testing.T) { // U1 x H1
 	resetTables(t)
 	userID := seedUser(t, "user@example.com")
 	expiresAt := inOneHour()
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	err := repo.Create(context.Background(), userID, tokenHash("a"), expiresAt)
 
@@ -220,7 +221,7 @@ func TestRefreshTokenRepo_Create_SavesToken(t *testing.T) { // U1 x H1
 func TestRefreshTokenRepo_Create_UnknownUser(t *testing.T) { // U2
 	resetTables(t)
 	existing := seedUser(t, "user@example.com")
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	err := repo.Create(context.Background(), existing+1000, tokenHash("a"), inOneHour()) // unexisting userId
 
@@ -238,7 +239,7 @@ func TestRefreshTokenRepo_Create_DuplicateHash(t *testing.T) { // H2
 	other := seedUser(t, "other@example.com")
 	originalExpiry := inOneHour()
 	seedRefreshToken(t, owner, tokenHash("a"), originalExpiry, false)
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	err := repo.Create(context.Background(), other, tokenHash("a"), inOneHour().Add(time.Hour))
 
@@ -266,7 +267,7 @@ func TestRefreshTokenRepo_DeletingUserDeletesTheirTokens(t *testing.T) { // X1
 	seedRefreshToken(t, leaving, tokenHash("a"), inOneHour(), false)
 	seedRefreshToken(t, leaving, tokenHash("b"), inOneHour(), false)
 	seedRefreshToken(t, staying, tokenHash("c"), inOneHour(), false)
-	repo := NewRefreshTokenRepository(testDB)
+	repo := repositories.NewRefreshTokenRepository(testDB)
 
 	if _, err := testDB.Exec(`DELETE FROM users WHERE id = ?`, leaving); err != nil {
 		t.Fatalf("delete user: %v", err)
