@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"expense-tracker/internal/domain/entities"
 )
 
 // empty and reset tables before each integration test
@@ -93,3 +95,58 @@ func countTokens(t *testing.T) int {
 // inOneHour and oneHourAgo are rounded to whole seconds, because the column stores whole seconds.
 func inOneHour() time.Time  { return time.Now().UTC().Add(time.Hour).Truncate(time.Second) }
 func oneHourAgo() time.Time { return time.Now().UTC().Add(-time.Hour).Truncate(time.Second) }
+
+// Normal baseline valid transaction input. Fields can be changed as needed by tests.
+func sampleTransactionInput() entities.Input {
+	return entities.Input{Title: "Lunch", Amount: 1234, Type: entities.Expense, Note: "with team"}
+}
+
+// Rounded to whole seconds (since created_at stores whole seconds)
+func hoursAgo(n int) time.Time {
+	return time.Now().UTC().Add(-time.Duration(n) * time.Hour).Truncate(time.Second)
+}
+
+// Inserts a transaction with plain SQL and returns its id.
+func seedTransaction(t *testing.T, userID int64, in entities.Input, createdAt time.Time) int64 {
+	t.Helper()
+	res, err := testDB.Exec(
+		`INSERT INTO transactions (user_id, title, amount, type, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		userID, in.Title, in.Amount, in.Type, in.Note, createdAt,
+	)
+	if err != nil {
+		t.Fatalf("seed transaction: %v", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		t.Fatalf("seed transaction: %v", err)
+	}
+	return id
+}
+
+// Reads a row straight from the table (any owner), without the repository under test.
+func storedTransaction(t *testing.T, id int64) entities.Transaction {
+	t.Helper()
+	var tx entities.Transaction
+	err := testDB.QueryRow(
+		`SELECT id, title, amount, type, note, created_at FROM transactions WHERE id = ?`, id,
+	).Scan(&tx.ID, &tx.Title, &tx.Amount, &tx.Type, &tx.Note, &tx.CreatedAt)
+	if err != nil {
+		t.Fatalf("read transaction %d: %v", id, err)
+	}
+	return tx
+}
+
+// Returns how many transactions the user has (userID 0 = all users).
+func countTransactions(t *testing.T, userID int64) int {
+	t.Helper()
+	query, args := `SELECT COUNT(*) FROM transactions`, []any{}
+	if userID != 0 {
+		query += ` WHERE user_id = ?`
+		args = append(args, userID)
+	}
+	var n int
+	if err := testDB.QueryRow(query, args...).Scan(&n); err != nil {
+		t.Fatalf("count transactions: %v", err)
+	}
+	return n
+}
