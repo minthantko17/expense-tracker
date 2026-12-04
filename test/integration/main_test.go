@@ -6,9 +6,14 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"expense-tracker/internal/app"
+	"expense-tracker/internal/configuration"
 
 	_ "github.com/go-sql-driver/mysql" // registers "mysql" driver for sql.Open
 	"github.com/testcontainers/testcontainers-go"
@@ -20,7 +25,25 @@ import (
 // shared db for every integration test
 var testDB *sql.DB
 
-// run once, around all integration test
+var (
+	testHandler        http.Handler // app under test
+	otherSecretIssuer  http.Handler // same app with another jwt
+	expiredTokenIssuer http.Handler // same secret, but access token expired
+)
+
+const (
+	testSecret   = "test-secret-test-secret-test-secret-123"
+	testPassword = "password123"
+)
+
+func newHandler(secret string, accessTTL time.Duration) http.Handler {
+	return app.NewHandler(testDB, configuration.Config{
+		JWTSecret:       secret,
+		AccessTokenTTL:  accessTTL,
+		RefreshTokenTTL: 24 * time.Hour,
+	})
+}
+
 func TestMain(m *testing.M) {
 	os.Exit(run(m)) //os.Exit does not defer func, so run() does
 }
@@ -66,6 +89,10 @@ func run(m *testing.M) int {
 		log.Printf("cannot reach the database: %v", err)
 		return 1
 	}
+
+	testHandler = newHandler(testSecret, 15*time.Minute)
+	otherSecretIssuer = newHandler("another-secret-another-secret-12345", 15*time.Minute)
+	expiredTokenIssuer = newHandler(testSecret, -time.Minute)
 
 	return m.Run()
 }
