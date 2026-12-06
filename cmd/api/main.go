@@ -3,39 +3,32 @@ package main
 import (
 	"context"
 	"errors"
-	"expense-tracker/internal/config"
-	"expense-tracker/internal/database"
-	"expense-tracker/internal/docs"
-	"expense-tracker/internal/health"
-	"expense-tracker/internal/transaction"
 	"log"
 	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"expense-tracker/internal/app"
+	"expense-tracker/internal/configuration"
+	"expense-tracker/internal/domain/datasources"
 )
 
 func main() {
-	cfg := config.Load()
-	db, err := database.Connect(cfg.DSN())
+	cfg := configuration.Load()
+	if len(cfg.JWTSecret) < 32 {
+		log.Fatal("JWT_SECRET must be at least 32 characters (try: openssl rand -hex 32)")
+	}
+	db, err := datasources.Connect(cfg.DSN())
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer db.Close()
-	log.Println("Connected to databse")
-
-	mux := http.NewServeMux()
-	health.NewHandler(db).RegisterRoutes(mux)
-	docs.NewHandler().RegisterRoutes(mux)
-
-	transactionRepo := transaction.NewRepository(db)
-	transactionSvc := transaction.NewService(transactionRepo)
-	transactionHandler := transaction.NewHandler(transactionSvc)
-	transactionHandler.RegisterRoutes(mux)
+	log.Println("Connected to database")
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.AppPort,
-		Handler:           mux,
+		Addr:              ":" + cfg.AppPort, //because format is like :8080
+		Handler:           app.NewHandler(db, cfg),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
