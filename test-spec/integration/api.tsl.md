@@ -1,0 +1,339 @@
+# API endpoints: contract and TSL (Category-Partition)
+
+Source: internal/src/gateways/*.go, internal/src/middlewares/auth.go, internal/src/httpx/*.go, internal/app/app.go
+Same notation as the other specs (annotations: `[error]`, `[single]`, `[property X]`, `[if X]`).
+
+Integration spec: the tests send real HTTP requests to the real handler (`app.NewHandler`) on a real MySQL 8.4 (throwaway container). Nothing is faked: handler, middleware, service, repository and SQL all run.
+
+In this spec, the **caller** is the user who sends the request (logged in with a valid access token unless a frame says otherwise), and **another user** is a second user who owns some transactions, to prove the caller cannot reach them.
+
+This spec checks:
+- the right **status code and JSON body** for each case
+- the **wiring**: every protected route is really protected, and each error from a lower layer becomes the right status
+- a user cannot reach **another user's data** through the API
+
+## 0. Test setup
+
+| Need | How |
+|---|---|
+| Real MySQL 8.4 | The same `TestMain` as the repository tests |
+| The app | `app.NewHandler(testDB, cfg)` built once in `TestMain`, shared by all tests |
+| Requests | `httptest.NewRecorder()` and `handler.ServeHTTP(...)`. No network port. A small helper `do(t, method, path, token, body)` sends a request and returns status, headers and body |
+| Empty tables for every test | `resetTables(t)` |
+| A user who can log in | `seedLoginUser(t, email)`: inserts the user with plain SQL, using a password hash made with `bcrypt.MinCost` (made once, so it is fast). The password is always `password123` |
+| A valid access token | `loginToken(t, email)`: calls `POST /auth/login` through the API and returns the access token |
+| Transactions in a given state | `seedTransaction(...)` (plain SQL), or `POST /transactions` when the test is about that route |
+| A second app with another JWT secret | Built once in `TestMain`. A token from it must be refused by the main app |
+| A third app whose access tokens are already expired | Built once in `TestMain` with a negative `AccessTokenTTL`, so no clock and no sleeping |
+
+Why users are seeded and not registered through the API: registering hashes the password with the production bcrypt cost (about 0.1 to 0.3 seconds). Only the register tests pay that cost.
+
+Rules that hold for every frame:
+- every error response has the body `{"error": "<message>"}` and the header `Content-Type: application/json`
+- a rejected request does not change the database
+
+---
+
+## 1. Rules (status codes)
+
+### Error mapping (the gateway)
+
+| Error from a lower layer | Status | Message |
+|---|---|---|
+| bad JSON, unknown field, invalid id in the path | 400 | `invalid json body` / `invalid id` |
+| validation error from a service | 400 | the service's message |
+| `ErrInvalidCredentials` | 401 | `invalid email or password` |
+| `ErrInvalidToken` | 401 | `invalid or expired token` |
+| `ErrEmailTaken` | 409 | `email already registered` |
+| `ErrNotFound` | 404 | `transaction not found` |
+| anything else | 500 | `internal server error` (details only in the log) |
+
+### Auth guard (the middleware)
+
+Every `/transactions` route needs the header `Authorization: Bearer <access token>`. Otherwise return 401, with the header `WWW-Authenticate: Bearer`. The message is `missing or malformed Authorization header` when the header is absent, is not `Bearer <something>`, or has an empty token. It is `invalid or expired token` when the token is not accepted. `/health`, `/docs` and `/auth/*` need no token.
+
+### Routes
+
+| Route | Success |
+|---|---|
+| `GET /health` | 200 `{"status":"ok"}` |
+| `POST /auth/register` | 201 the user (`id`, `email`, `created_at`). **Never** the password or its hash |
+| `POST /auth/login` | 200 `{access_token, refresh_token, expires_in}` |
+| `POST /auth/refresh` | 200 a new token pair. The old refresh token stops working |
+| `POST /auth/logout` | 204, no body. An unknown token is also 204 |
+| `POST /transactions` | 201 the saved transaction. The owner is always the caller |
+| `GET /transactions?type=` | 200 a list (`[]` when empty), the caller's own transactions only, newest first |
+| `GET /transactions/{id}` | 200 the transaction |
+| `PUT /transactions/{id}` | 200 the changed transaction |
+| `DELETE /transactions/{id}` | 204, no body |
+| `GET /transactions/summary` | 200 `{total_income, total_expense, balance}` (balance = income - expense) |
+
+A transaction of another user is the same as one that does not exist: 404.
+
+### Not tested here
+
+- `/docs` and `/docs/openapi.yaml` (static files)
+- The request logger middleware
+- `/health` when the database is down
+- A request body over 1 MB
+- Two requests at the same moment
+- The rules inside the services and repositories. The API tests use one or two examples per rule only to prove the wiring.
+
+---
+
+## 2. TSL per endpoint
+
+### 2.1 POST /auth/register (6 frames)
+
+```
+Parameter: Request body
+  Category: Email
+    E1  a new valid email                                      [property emailOk]
+    E2  an email that is already registered                    [error]  -> 409 "email already registered"
+    E3  the same email with other letter case                  [error] [single]  -> 409 "email already registered"
+    E4  not an email, e.g. "not-an-email"                      [error]  -> 400 "email is not valid"
+  Category: Password
+    P1  valid (8 to 72 visible characters)                     [if emailOk]
+    P2  too short, e.g. 7 characters                           [error] [if emailOk]  -> 400 "password must be at least 8 characters"
+  Category: Body
+    B1  not JSON, e.g. "{{"                                    [error] [single]  -> 400 "invalid json body"
+```
+
+Extra checks:
+- **E1 x P1:** 201; the body has `id`, `email`, `created_at` and **no** password or hash field; logging in with this email and password works afterwards.
+
+Frames: E1xP1, E2, E3, E4, P2, B1 = **6**
+
+### 2.2 POST /auth/login (4 frames)
+
+```
+Parameter: Credentials
+  Category: Match
+    M1  the right email and password                           [property matches]
+    M2  the right email, wrong password                        [error]  -> 401 "invalid email or password"
+    M3  an email nobody registered                             [error]  -> 401 "invalid email or password"  (same status and message as M2)
+    M4  the right email, typed with capital letters and spaces around it    [single] [if matches]
+```
+
+Extra checks:
+- **M1, M4:** 200; `access_token` and `refresh_token` are not empty; the access token works on `GET /transactions`.
+
+Frames: **4**
+
+### 2.3 POST /auth/refresh (4 frames)
+
+```
+Parameter: Refresh token in the body
+  Category: State
+    R1  a valid refresh token                                  [property valid]
+    R2  one that was already used for a refresh                [error]  -> 401 "invalid or expired token"
+    R3  a string nobody issued                                 [error]  -> 401 "invalid or expired token"
+    R4  empty (the field is missing)                           [error] [single]  -> 401 "invalid or expired token"
+```
+
+Extra checks:
+- **R1:** 200 with a new token pair; the new access token works on `GET /transactions`.
+- **R2:** the same token is used twice. The first call is R1, the second is R2.
+
+Frames: **4**
+
+### 2.4 POST /auth/logout (3 frames)
+
+```
+Parameter: Refresh token in the body
+  Category: State
+    O1  a valid refresh token                                  [property valid]
+    O2  a string nobody issued                                 [single]  -> 204
+
+  Category: Other sessions of the same user
+    S1  none
+    S2  the same user logged in a second time                  [single] [if valid]
+```
+
+Extra checks:
+- **O1 x S1:** 204 with no body; refreshing with this token is now 401.
+- **O1 x S2:** logging out the first session does not stop the second: refreshing with the second token still gives 200.
+
+Frames: O1xS1, O1xS2, O2 = **3**
+
+### 2.5 The auth guard on /transactions routes (12 frames)
+
+```
+Parameter: Route
+  Category: Which route
+    Q1  POST   /transactions
+    Q2  GET    /transactions
+    Q3  GET    /transactions/{id}
+    Q4  PUT    /transactions/{id}
+    Q5  DELETE /transactions/{id}
+    Q6  GET    /transactions/summary
+
+Parameter: Authorization header
+  Category: State
+    T1  a valid access token                                   [property tokenOk]  (used by every section below)
+    T2  no Authorization header                                [error]  -> 401 "missing or malformed Authorization header"
+    T3  a different scheme: "Basic abc"                        [error] [single]  -> 401 "missing or malformed Authorization header"
+    T4  only "Bearer", no token                                [error] [single]  -> 401 "missing or malformed Authorization header"
+    T5  "Bearer not.a.jwt" (not a token)                       [error] [single]  -> 401 "invalid or expired token"
+    T6  an access token that is already expired                [error] [single]  -> 401 "invalid or expired token"
+    T7  an access token signed with another secret             [error] [single]  -> 401 "invalid or expired token"
+    T8  a refresh token sent as an access token                [error] [single]  -> 401 "invalid or expired token"
+```
+
+T2 is tried on **every** route (Q1 to Q6), to prove that no route is left open. T3 to T8 are tried on one route only (Q2), because the middleware is the same for all routes.
+
+Extra check on every frame: the response has the header `WWW-Authenticate: Bearer`.
+
+Frames: T2 x Q1..Q6 = 6, T3..T8 on Q2 = 6 → **12**
+
+### 2.6 POST /transactions (5 frames)
+
+```
+Parameter: Request body
+  Category: Content
+    C1  a valid income (title, amount, type, note)             [property valid]
+    C2  amount 0                                               [error]  -> 400 "amount must be greater than 0" (service's message)
+    C3  type "other"                                           [error]  -> 400 "type must be 'income' or 'expense'" (service's message)
+    C4  not JSON                                               [error]  -> 400 "invalid json body"
+    C5  has an extra field, e.g. "user_id": 5                  [error] [single]  -> 400 "invalid json body"
+```
+
+Extra checks:
+- **C1:** 201; the body has an `id` and the same fields as the request; the owner of the saved row is the caller.
+- **C5:** no row is saved, so a client cannot choose the owner.
+
+Frames: **5**
+
+### 2.7 GET /transactions (4 frames)
+
+```
+Environment: the caller's transactions
+  Category: Rows
+    L1  the caller has none, but another user has some         [property empty]
+    L2  the caller has income and expense rows saved at different times, and another user has some too    [property hasRows]
+
+Parameter: query "type"
+  Category: Value
+    Y1  absent                                                 [if hasRows]
+    Y2  "income"                                               [single] [if hasRows]
+    Y3  "bonus" (not a valid type)                             [error]  -> 400 "type must be 'income' or 'expense'" (service's message)
+```
+
+Extra checks:
+- **L1:** 200 and the body is `[]` (an empty JSON list, not `null`).
+- **L2 x Y1:** only the caller's rows, newest first.
+- **L2 x Y2:** only the caller's income rows.
+
+Frames: L1, L2xY1, L2xY2, Y3 = **4**
+
+### 2.8 GET /transactions/{id} (5 frames)
+
+```
+Parameter: id in the path
+  Category: Value
+    I1  the id of an own transaction                           [property own]
+    I2  the id of a transaction of another user                [error]  -> 404 "transaction not found"
+    I3  an id nobody has                                       [error]  -> 404 "transaction not found"
+    I4  not a number, e.g. "abc"                               [error]  -> 400 "invalid id"
+    I5  "0"                                                    [error] [single]  -> 400 "invalid id"
+```
+
+Extra check on I1: 200 and the body has the stored values.
+
+Frames: **5**
+
+### 2.9 PUT /transactions/{id} (5 frames)
+
+```
+Parameter: id and body
+  Category: id in the path
+    J1  the id of an own transaction                           [property own]
+    J2  the id of a transaction of another user                [error]  -> 404 "transaction not found"
+    J3  an id nobody has                                       [error]  -> 404 "transaction not found"
+    J4  not a number, e.g. "abc"                               [error]  -> 400 "invalid id"
+  Category: body
+    K1  valid, with values different from the stored ones      [if own]
+    K2  amount 0                                               [error] [if own]  -> 400 "amount must be greater than 0" (service's message)
+```
+
+Extra checks:
+- **J1 x K1:** 200; the response and the stored row have the new values.
+- **J2:** the other user's transaction is unchanged.
+
+Frames: J1xK1, J1xK2, J2, J3, J4 = **5**
+
+### 2.10 DELETE /transactions/{id} (4 frames)
+
+```
+Parameter: id in the path
+  Category: Value
+    D1  the id of an own transaction                           -> 204, no body
+    D2  the id of a transaction of another user                [error]  -> 404 "transaction not found"
+    D3  an id nobody has                                       [error]  -> 404 "transaction not found"
+    D4  not a number, e.g. "abc"                               [error]  -> 400 "invalid id"
+```
+
+Extra checks:
+- **D1:** `GET` of the same id is now 404.
+- **D2:** the other user's transaction is still there.
+
+Frames: **4**
+
+### 2.11 GET /transactions/summary (3 frames)
+
+```
+Environment: the caller's transactions
+  Category: Rows
+    Z1  the caller has none, but another user has some         -> 200, all zeros
+    Z2  the caller has income and expense rows (income is more), and another user has some too   -> totals of the caller's rows only
+    Z3  the caller's expense is more than the income           [single]  -> negative balance
+```
+
+Extra check on Z2: `balance` = `total_income` - `total_expense`, and the route is not read as `/transactions/{id}` (no "invalid id" error).
+
+Frames: **3**
+
+### 2.12 Other routes (3 frames)
+
+```
+  Category: Request
+    H1  GET /health                                            -> 200 {"status":"ok"}
+    H2  GET /no-such-route                                     [error] [single]  -> 404
+    H3  PUT /transactions (a method this path does not allow)  [error] [single]  -> 405
+```
+
+Frames: **3**
+
+### 2.13 One full flow (1 frame)
+
+```
+  Category: One user's whole session
+    W1  register, log in, create a transaction, list it, refresh, try the old refresh token (fails),
+        list again with the new access token, log out, try to refresh (fails),
+        then a second user logs in and cannot see, change or delete the first user's transaction   [single]
+```
+
+No seeding by SQL: this one test shows that the endpoints work **together**.
+
+Frames: **1**
+
+---
+
+## 3. Frame count
+
+| Section | Frames |
+|---|---|
+| 2.1 register | 6 |
+| 2.2 login | 4 |
+| 2.3 refresh | 4 |
+| 2.4 logout | 3 |
+| 2.5 auth guard | 12 |
+| 2.6 create | 5 |
+| 2.7 list | 4 |
+| 2.8 get | 5 |
+| 2.9 update | 5 |
+| 2.10 delete | 4 |
+| 2.11 summary | 3 |
+| 2.12 other routes | 3 |
+| 2.13 full flow | 1 |
+| **Total** | **59** |

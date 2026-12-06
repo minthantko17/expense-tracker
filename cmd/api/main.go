@@ -9,11 +9,9 @@ import (
 	"syscall"
 	"time"
 
+	"expense-tracker/internal/app"
 	"expense-tracker/internal/configuration"
 	"expense-tracker/internal/domain/datasources"
-	"expense-tracker/internal/domain/repositories"
-	"expense-tracker/internal/src/gateways"
-	"expense-tracker/internal/src/services"
 )
 
 func main() {
@@ -28,16 +26,9 @@ func main() {
 	defer db.Close()
 	log.Println("Connected to database")
 
-	userRepo := repositories.NewUserRepository(db)
-	refreshTokenRepo := repositories.NewRefreshTokenRepository(db)
-	authSvc := services.NewAuthService(userRepo, refreshTokenRepo, cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
-	transactionRepo := repositories.NewTransactionRepository(db)
-	transactionSvc := services.NewTransactionService(transactionRepo)
-	gateway := gateways.NewGateway(db, authSvc, transactionSvc)
-
 	srv := &http.Server{
 		Addr:              ":" + cfg.AppPort, //because format is like :8080
-		Handler:           gateway.Handler(),
+		Handler:           app.NewHandler(db, cfg),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

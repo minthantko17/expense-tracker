@@ -3,7 +3,7 @@ export
 
 DB_URL = mysql://$(DB_USER):$(DB_PASSWORD)@tcp($(DB_HOST):$(DB_PORT))/$(DB_NAME)
 
-.PHONY: help run build check test test-cover tidy db-up db-down db-reset migrate-up migrate-down migrate-version
+.PHONY: help run build check test test-cover test-integration tidy db-up db-down db-reset migrate-up migrate-down migrate-version
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
@@ -25,6 +25,9 @@ test-cover: ## Run unit tests and show coverage per function
 	go test ./... -coverprofile=coverage.out
 	go tool cover -func=coverage.out
 	@rm -f coverage.out
+
+test-integration: ## Run integration tests (needs Docker running)
+	go test -tags=integration -count=1 ./...
 
 tidy: ## Sync go.mod with the imports from code
 	go mod tidy

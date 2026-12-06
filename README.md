@@ -74,6 +74,7 @@ Then open the API docs at <http://localhost:8080/docs>.
 | `make check` | Compile and run `go vet` |
 | `make test` | Run the unit tests |
 | `make test-cover` | Run the unit tests and show coverage per function |
+| `make test-integration` | Run the integration tests (needs Docker running) |
 | `make tidy` | Clean up `go.mod` |
 | `make db-up` / `make db-down` | Start / stop MySQL |
 | `make db-reset` | Delete all DB data, recreate it and apply migrations |
@@ -135,11 +136,13 @@ curl -X POST localhost:8080/auth/refresh -H "Content-Type: application/json" \
 ## Project structure
 
 ```
-cmd/api/                       entry point: wiring only (main.go)
+cmd/api/                       entry point: reads config, connects, starts the server (main.go)
 docs/                          openapi.yaml, index.html, docs.go (embeds them)
 migrations/                    numbered SQL files (NNN_name.up.sql / .down.sql)
+test/integration/              integration tests (real MySQL in a Docker container)
 test-spec/                     test specifications (defined as TSL[Category-Partition] method.)
 internal/
+  app/                         builds the HTTP handler: repositories -> services -> gateway
   configuration/               reads environment variables
   domain/                      the data side
     datasources/               MySQL connection
@@ -160,27 +163,36 @@ gateways (HTTP)  ->  services (rules)  ->  repositories (SQL)  ->  MySQL
 
 The layers talk through small interfaces declared by the layer that uses them
 (for example, `services` declares what it needs from a repository).
-Only `main.go` knows the concrete types and connects them.
+Only `internal/app` knows the concrete types and connects them (`main.go` and the integration tests both call it).
 
 ## Testing
 
 ```bash
-make test         # run all unit tests
-make test-cover   # same, and show the coverage of every function
+make test               # unit tests
+make test-cover         # test and show the coverage of every function
+make test-integration   # integration tests (needs Docker running)
 ```
 
-Unit tests need no database, no Docker and no `.env` file.
-Currently cover (`internal/src/services`):
+| Kind | Where | What it checks |
+|---|---|---|
+| Unit | `internal/src/services/` | business rules, with fake repositories |
+| Integration: database | `test/integration/*_repository_test.go` | the real SQL on a real MySQL 8.4 |
+| Integration: API | `test/integration/api_*_test.go` | real HTTP requests to the whole app, including invalid input, missing or bad tokens, and other users' records |
 
-__Where the cases come from__: each test follows a specification in `test-spec/unit/`
-written with the Category-Partition method (categories, choices and the `[error]`,
-`[single]`, `[if]` constraints). A test name starts with its case ID, for example
-`TestValidate/T6_title_256_characters`.
+Integration tests start a throwaway MySQL container (with the files in `migrations/`)
+and remove it when they finish. They never touch your development database.
+They have the build tag `integration`, so `make test` skips them.
+
+__Where the cases come from__: each test follows a specification in `test-spec/`
+(`unit/` and `integration/`), written with the Category-Partition method (categories,
+choices and the `[error]`, `[single]`, `[if]` constraints). A test name carries its case ID,
+for example `TestValidate/T6_title_256_characters` or `TestAPI_Guard_BadHeaders/T7_OtherSecret`.
 
 Run one test while working:
 
 ```bash
 go test ./internal/src/services/ -run TestValidate -v
+go test -tags=integration -count=1 ./test/integration/ -run TestAPI_Guard -v
 ```
 
 ## Database migrations
