@@ -34,6 +34,9 @@ make migrate-up
 
 # 4. run the API
 make run
+
+# 5. (optional) add demo users and transactions, see "Demo data" below
+make db-seed
 ```
 
 Example `.env`:
@@ -78,6 +81,7 @@ Then open the API docs at <http://localhost:8080/docs>.
 | `make tidy` | Clean up `go.mod` |
 | `make db-up` / `make db-down` | Start / stop MySQL |
 | `make db-reset` | Delete all DB data, recreate it and apply migrations |
+| `make db-seed` | Add demo users and transactions (empty database only) |
 | `make migrate-up` | Apply new migrations |
 | `make migrate-down` | Undo the last migration |
 | `make migrate-version` | Show the current migration version |
@@ -112,57 +116,45 @@ Errors look like `{"error": "message"}`. A transaction that belongs to someone e
 
 Passwords: 8 to 72 characters, English letters, numbers and symbols only.
 
-### Try it with curl
+## API docs
 
-```bash
-# register and log in
-curl -X POST localhost:8080/auth/register -H "Content-Type: application/json" \
-  -d '{"email":"me@example.com","password":"password123"}'
-curl -X POST localhost:8080/auth/login -H "Content-Type: application/json" \
-  -d '{"email":"me@example.com","password":"password123"}'
-# copy "access_token" and "refresh_token" from the response
+The endpoints are described in `docs/openapi.yaml` and shown with Swagger UI at `/docs`.
+Use the **Authorize** button to paste an access token, then try the transaction endpoints.
 
-# use the access token
-curl -X POST localhost:8080/transactions \
-  -H "Authorization: Bearer <access_token>" -H "Content-Type: application/json" \
-  -d '{"title":"Lunch","amount":1250,"type":"expense"}'
-curl -H "Authorization: Bearer <access_token>" localhost:8080/transactions
-
-# get a new pair when the access token has expired
-curl -X POST localhost:8080/auth/refresh -H "Content-Type: application/json" \
-  -d '{"refresh_token":"<refresh_token>"}'
-```
+If you change an endpoint, update that file and restart the server.
 
 ## Project structure
 
 ```
-cmd/api/                       entry point: reads config, connects, starts the server (main.go)
-docs/                          openapi.yaml, index.html, docs.go (embeds them)
-migrations/                    numbered SQL files (NNN_name.up.sql / .down.sql)
-test/integration/              integration tests (real MySQL in a Docker container)
-test-spec/                     test specifications (defined as TSL[Category-Partition] method.)
-internal/
-  app/                         builds the HTTP handler: repositories -> services -> gateway
-  configuration/               reads environment variables
-  domain/                      the data side
-    datasources/               MySQL connection
-    entities/                  types and errors (Transaction, User, TokenPair, ...)
-    repositories/              SQL only (transactions, users, refresh tokens)
-  src/                         the application side
-    services/                  business rules (validation, balance, login, tokens)
-    gateways/                  HTTP: routes (route.go) and handlers
-    middlewares/               request logger, JWT auth
-    httpx/                     JSON request and response helpers
-```
-
-Each layer only calls the one below it:
-
-```
-gateways (HTTP)  ->  services (rules)  ->  repositories (SQL)  ->  MySQL
+.
+├── cmd/
+│   ├── api/                  main entry point: reads config, connects, starts server
+│   └── seed/                 adds seed-demo data to an empty database
+├── docs/                     openapi.yaml, index.html, docs.go (embeds them)
+├── migrations/               numbered SQL files (NNN_name.up.sql / .down.sql)
+├── test/
+│   └── integration/          integration tests (real MySQL in a Docker container)
+├── test-spec/                test specifications (defined as TSL[Category-Partition] method)
+│   ├── unit/
+│   └── integration/
+└── internal/
+    ├── app/                  builds the HTTP handler: repositories -> services -> gateway
+    ├── configuration/        reads environment variables
+    ├── domain/               Data side
+    │   ├── datasources/      MySQL connection
+    │   ├── entities/         types and errors (Transaction, User, TokenPair, ...)
+    │   └── repositories/     SQL only (transactions, users, refresh tokens)
+    └── src/                  Application side
+        ├── services/         business rules (validation, balance, login, tokens)
+        ├── gateways/         HTTP: routes (route.go) and handlers
+        ├── middlewares/      request logger, JWT auth
+        └── httpx/            JSON request and response helpers
 ```
 
 The layers talk through small interfaces declared by the layer that uses them
 (for example, `services` declares what it needs from a repository).
+Interface is defined under caller's side, not the provider's side.
+
 Only `internal/app` knows the concrete types and connects them (`main.go` and the integration tests both call it).
 
 ## Testing
@@ -179,14 +171,14 @@ make test-integration   # integration tests (needs Docker running)
 | Integration: database | `test/integration/*_repository_test.go` | the real SQL on a real MySQL 8.4 |
 | Integration: API | `test/integration/api_*_test.go` | real HTTP requests to the whole app, including invalid input, missing or bad tokens, and other users' records |
 
-Integration tests start a throwaway MySQL container (with the files in `migrations/`)
-and remove it when they finish. They never touch your development database.
-They have the build tag `integration`, so `make test` skips them.
+- Integration tests start a throwaway MySQL container and remove it when they finish. They never touch the development database, and are isolated from it.
+- They have the build tag `integration`, so `make test` skips them.
 
-__Where the cases come from__: each test follows a specification in `test-spec/`
-(`unit/` and `integration/`), written with the Category-Partition method (categories,
-choices and the `[error]`, `[single]`, `[if]` constraints). A test name carries its case ID,
-for example `TestValidate/T6_title_256_characters` or `TestAPI_Guard_BadHeaders/T7_OtherSecret`.
+#### Test Cases Definition 
+- Applied TSL (Test Specification Language) written with the Category-Partition method (categories,choices and the `[error]`, `[single]`, `[if]` constraints). 
+- A test name carries its case ID, for example `TestValidate/T6_title_256_characters` or `TestAPI_Guard_BadHeaders/T7_OtherSecret`.
+- TSL files are stored under `test-spec/` with subdirectories for `unit/` and `integration/`.
+
 
 Run one test while working:
 
@@ -203,15 +195,29 @@ which files already ran, so existing data is kept when a new migration is added.
 To change the database, add two files with the next number, then run `make migrate-up`:
 
 ```
-migrations/004_something.up.sql      the change
-migrations/004_something.down.sql    how to undo it
+migrations/005_something.up.sql      the change
+migrations/005_something.down.sql    how to undo it
 ```
 
 Never edit a migration that has already been applied. Add a new one instead.
 
-## API docs
+All times are stored in UTC, in `DATETIME` columns (Initially stored as TIMESTAMP, but updated later to avoid the Y2038 problem).
+The connection string sets every connection to UTC, and new rows get their `created_at` from
+`UTC_TIMESTAMP()`. Use `UTC_TIMESTAMP()` instead of `NOW()` in your own SQL.
 
-The endpoints are described in `docs/openapi.yaml` and shown with Swagger UI at `/docs`.
-Use the **Authorize** button to paste an access token, then try the transaction endpoints.
+## Demo data
 
-If you change an endpoint, update that file and restart the server.
+```bash
+make db-reset    # empty database with the tables
+make db-seed     # add the demo data
+```
+
+`make db-seed` runs `cmd/seed`, which creates the users and transactions through the real
+services (so passwords are hashed and values are validated as in the API). It refuses to run
+if the database already has users, so real data is never touched. Logins:
+
+| Email | Password |
+|---|---|
+| `alice@example.com` | `password123` |
+| `bob@example.com` | `password123` |
+| `me@example.com` | `my-password-123!` (the example user of the Swagger docs) |
