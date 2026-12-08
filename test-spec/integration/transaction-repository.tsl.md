@@ -69,8 +69,6 @@ Returns `TotalIncome` (sum of this user's income amounts) and `TotalExpense` (su
 
 - Validation of title, amount and type before saving: the service (unit tests)
 - Two requests changing the same row at the same moment: needs concurrent requests
-- Dates after the year 2038 (the `TIMESTAMP` limit)
-- The time zone of the MySQL session (same note as in the refresh token spec): `created_at` is only compared for order here, never against the clock
 
 ---
 

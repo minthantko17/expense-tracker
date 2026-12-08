@@ -27,7 +27,7 @@ test-cover: ## Run unit tests and show coverage per function
 	@rm -f coverage.out
 
 test-integration: ## Run integration tests (needs Docker running)
-	go test -tags=integration -count=1 ./...
+	go test -tags=integration -count=1 ./test/integration/
 
 tidy: ## Sync go.mod with the imports from code
 	go mod tidy

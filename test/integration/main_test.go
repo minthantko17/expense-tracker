@@ -71,7 +71,8 @@ func run(m *testing.M) int {
 		return 1
 	}
 
-	dsn, err := container.ConnectionString(ctx, "parseTime=true") // parseTime=true turn MySQL time into GO time.Time
+	// NOTE: same parameters as configuration.DSN() (need to keep them in sync)
+	dsn, err := container.ConnectionString(ctx, "parseTime=true", "time_zone=%27%2B00%3A00%27")
 	if err != nil {
 		log.Printf("cannot get the connection string: %v", err)
 		return 1
