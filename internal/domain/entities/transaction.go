@@ -14,19 +14,21 @@ func (t Type) IsValid() bool {
 }
 
 type Transaction struct {
-	ID        int64     `json:"id"`
-	Title     string    `json:"title"`
-	Amount    int64     `json:"amount"`
-	Type      Type      `json:"type"`
-	Note      string    `json:"note"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        int64       `json:"id"`
+	Title     string      `json:"title"`
+	Amount    int64       `json:"amount"`
+	Type      Type        `json:"type"`
+	Note      string      `json:"note"`
+	Category  CategoryRef `json:"category"`
+	CreatedAt time.Time   `json:"created_at"`
 }
 
 type Input struct {
-	Title  string `json:"title"`
-	Amount int64  `json:"amount"`
-	Type   Type   `json:"type"`
-	Note   string `json:"note"`
+	Title      string `json:"title"`
+	Amount     int64  `json:"amount"`
+	Type       Type   `json:"type"`
+	Note       string `json:"note"`
+	CategoryID int64  `json:"category_id"`
 }
 
 type Summary struct {
@@ -36,5 +38,12 @@ type Summary struct {
 }
 
 type ListFilter struct {
-	Type Type
+	Type       Type
+	CategoryID int64 // 0 = no filter
+}
+
+type CategoryRef struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	IsArchived bool   `json:"is_archived"`
 }

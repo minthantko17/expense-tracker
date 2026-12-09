@@ -15,11 +15,26 @@ func NewTransactionRepository(db *sql.DB) *TransactionRepository {
 	return &TransactionRepository{db: db}
 }
 
+const transactionSelect = `
+	SELECT t.id, t.title, t.amount, t.type, t.note, t.created_at,
+    c.id, c.name, c.archived_at IS NOT NULL
+	FROM transactions t
+	JOIN categories c ON c.id = t.category_id` // c.archived_at IS NOT NULL is computed by MySQL as 0 or 1
+
+func scanTransaction(s scanner) (entities.Transaction, error) {
+	var t entities.Transaction
+	err := s.Scan(
+		&t.ID, &t.Title, &t.Amount, &t.Type, &t.Note, &t.CreatedAt,
+		&t.Category.ID, &t.Category.Name, &t.Category.IsArchived,
+	)
+	return t, err
+}
+
 func (r *TransactionRepository) Create(ctx context.Context, userID int64, in entities.Input) (entities.Transaction, error) {
 	res, err := r.db.ExecContext(
 		ctx,
-		`INSERT INTO transactions (user_id, title, amount, type, note) VALUES (?, ?, ?, ?, ?)`,
-		userID, in.Title, in.Amount, in.Type, in.Note,
+		`INSERT INTO transactions (user_id, category_id, title, amount, type, note) VALUES (?, ?, ?, ?, ?, ?)`,
+		userID, in.CategoryID, in.Title, in.Amount, in.Type, in.Note,
 	)
 	if err != nil {
 		return entities.Transaction{}, err
@@ -33,13 +48,17 @@ func (r *TransactionRepository) Create(ctx context.Context, userID int64, in ent
 }
 
 func (r *TransactionRepository) List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, error) {
-	query := `SELECT id, title, amount, type, note, created_at FROM transactions WHERE user_id = ?`
+	query := transactionSelect + ` WHERE t.user_id = ?`
 	args := []any{userID}
 	if filter.Type != "" {
-		query += ` AND type = ?`
+		query += ` AND t.type = ?`
 		args = append(args, filter.Type)
 	}
-	query += ` ORDER BY created_at DESC, id DESC`
+	if filter.CategoryID != 0 {
+		query += ` AND t.category_id = ?`
+		args = append(args, filter.CategoryID)
+	}
+	query += ` ORDER BY t.created_at DESC, t.id DESC`
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -49,8 +68,8 @@ func (r *TransactionRepository) List(ctx context.Context, userID int64, filter e
 
 	items := []entities.Transaction{}
 	for rows.Next() {
-		var t entities.Transaction
-		if err := rows.Scan(&t.ID, &t.Title, &t.Amount, &t.Type, &t.Note, &t.CreatedAt); err != nil {
+		t, err := scanTransaction(rows)
+		if err != nil {
 			return nil, err
 		}
 		items = append(items, t)
@@ -63,14 +82,13 @@ func (r *TransactionRepository) List(ctx context.Context, userID int64, filter e
 }
 
 func (r *TransactionRepository) GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error) {
-	var t entities.Transaction
-	err := r.db.QueryRowContext(
-		ctx,
-		`SELECT id, title, amount, type, note, created_at FROM
-		transactions WHERE id=? AND user_id=?`,
-		id, userID,
-	).Scan(&t.ID, &t.Title, &t.Amount, &t.Type, &t.Note, &t.CreatedAt)
-
+	t, err := scanTransaction(
+		r.db.QueryRowContext(
+			ctx,
+			transactionSelect+` WHERE t.id = ? AND t.user_id = ?`,
+			id, userID,
+		),
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return entities.Transaction{}, entities.ErrNotFound
 	}
@@ -84,8 +102,8 @@ func (r *TransactionRepository) Update(ctx context.Context, userID int64, id int
 	_, err := r.db.ExecContext(
 		ctx,
 		`UPDATE transactions 
-		SET title = ?, amount = ?, type = ?, note = ? WHERE id = ? AND user_id = ?`,
-		in.Title, in.Amount, in.Type, in.Note, id, userID,
+		SET category_id = ?, title = ?, amount = ?, type = ?, note = ? WHERE id = ? AND user_id = ?`,
+		in.CategoryID, in.Title, in.Amount, in.Type, in.Note, id, userID,
 	)
 	if err != nil {
 		return entities.Transaction{}, err
