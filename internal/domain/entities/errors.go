@@ -8,6 +8,9 @@ var (
 	ErrEmailTaken         = errors.New("email already registered")
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrInvalidToken       = errors.New("invalid or expired token")
+	ErrCategoryNotFound   = errors.New("category not found")
+	ErrCategoryNameTaken  = errors.New("category name already in use")
+	ErrCategoryInUse      = errors.New("category is used by transactions")
 )
 
 // ValidationError is returned when the client sent bad data (HTTP 400)
