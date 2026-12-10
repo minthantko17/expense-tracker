@@ -302,3 +302,53 @@ func countTransactions(t *testing.T, userID int64) int {
 	}
 	return n
 }
+
+// Reads a category straight from the table (any owner), without the repository under test.
+func storedCategory(t *testing.T, id int64) entities.Category {
+	t.Helper()
+	var c entities.Category
+	err := testDB.QueryRow(
+		`SELECT id, user_id, type, name, archived_at, created_at FROM categories WHERE id = ?`, id,
+	).Scan(&c.ID, &c.UserID, &c.Type, &c.Name, &c.ArchivedAt, &c.CreatedAt)
+	if err != nil {
+		t.Fatalf("read category %d: %v", id, err)
+	}
+	return c
+}
+
+// Counts the custom (owned) categories of the user (userID 0 = of all users).
+func countCustomCategories(t *testing.T, userID int64) int {
+	t.Helper()
+	query, args := `SELECT COUNT(*) FROM categories WHERE user_id IS NOT NULL`, []any{}
+	if userID != 0 {
+		query = `SELECT COUNT(*) FROM categories WHERE user_id = ?`
+		args = append(args, userID)
+	}
+	var n int
+	if err := testDB.QueryRow(query, args...).Scan(&n); err != nil {
+		t.Fatalf("count categories: %v", err)
+	}
+	return n
+}
+
+// Counts the system categories (no owner), optionally of one type ("" = both).
+func countSystemCategories(t *testing.T, typ entities.Type) int {
+	t.Helper()
+	query, args := `SELECT COUNT(*) FROM categories WHERE user_id IS NULL`, []any{}
+	if typ != "" {
+		query += ` AND type = ?`
+		args = append(args, typ)
+	}
+	var n int
+	if err := testDB.QueryRow(query, args...).Scan(&n); err != nil {
+		t.Fatalf("count system categories: %v", err)
+	}
+	return n
+}
+
+// Two categories are the same when all their values are equal (the pointers are compared by value, not by address).
+func sameCategory(a, b entities.Category) bool {
+	sameOwner := (a.UserID == nil) == (b.UserID == nil) && (a.UserID == nil || *a.UserID == *b.UserID)
+	sameArchive := (a.ArchivedAt == nil) == (b.ArchivedAt == nil) && (a.ArchivedAt == nil || a.ArchivedAt.Equal(*b.ArchivedAt))
+	return a.ID == b.ID && a.Type == b.Type && a.Name == b.Name && sameOwner && sameArchive && a.CreatedAt.Equal(b.CreatedAt)
+}
