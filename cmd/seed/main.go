@@ -18,39 +18,50 @@ import (
 )
 
 type demoTransaction struct {
-	title   string
-	amount  int64 // cents: 1250 = 12.50
-	typ     entities.Type
-	note    string
-	daysAgo int
+	title    string
+	amount   int64 // cents: 1250 = 12.50
+	typ      entities.Type
+	category string // name of a system category, or one of the user's custom ones
+	note     string
+	daysAgo  int
+}
+
+type demoCategory struct {
+	typ  entities.Type
+	name string
 }
 
 type demoUser struct {
 	email        string
 	password     string
+	categories   []demoCategory // custom categories, created before the transactions
 	transactions []demoTransaction
 }
 
 var demoUsers = []demoUser{
-	{"alice@example.com", "password123", []demoTransaction{
-		{"Salary", 300000, entities.Income, "December", 10},
-		{"Rent", 120000, entities.Expense, "December", 9},
-		{"Groceries", 8550, entities.Expense, "weekly shop", 5},
-		{"Freelance", 75000, entities.Income, "logo design", 3},
-		{"Internet", 5000, entities.Expense, "monthly", 2},
-		{"Coffee", 450, entities.Expense, "", 1},
-	}},
-	{"bob@example.com", "password123", []demoTransaction{
-		{"Salary", 250000, entities.Income, "", 7},
-		{"Bus pass", 3000, entities.Expense, "", 4},
-	}},
+	{"alice@example.com", "password123",
+		[]demoCategory{{entities.Expense, "Coffee"}},
+		[]demoTransaction{
+			{"Salary", 300000, entities.Income, "Salary", "December", 10},
+			{"Rent", 120000, entities.Expense, "Housing & Rent", "December", 9},
+			{"Groceries", 8550, entities.Expense, "Groceries", "weekly shop", 5},
+			{"Freelance", 75000, entities.Income, "Freelance", "logo design", 3},
+			{"Internet", 5000, entities.Expense, "Utilities", "monthly", 2},
+			{"Coffee", 450, entities.Expense, "Coffee", "", 1},
+		}},
+	{"bob@example.com", "password123", nil,
+		[]demoTransaction{
+			{"Salary", 250000, entities.Income, "Salary", "", 7},
+			{"Bus pass", 3000, entities.Expense, "Transport", "", 4},
+		}},
 	// the example user of the Swagger docs
-	{"me@example.com", "my-password-123!", []demoTransaction{
-		{"Salary", 500000, entities.Income, "December", 6},
-		{"Gift", 10000, entities.Income, "birthday", 4},
-		{"Taxi", 2300, entities.Expense, "airport", 2},
-		{"Lunch", 1250, entities.Expense, "noodles", 1},
-	}},
+	{"me@example.com", "my-password-123!", nil,
+		[]demoTransaction{
+			{"Salary", 500000, entities.Income, "Salary", "December", 6},
+			{"Gift", 10000, entities.Income, "Gifts", "birthday", 4},
+			{"Taxi", 2300, entities.Expense, "Transport", "airport", 2},
+			{"Lunch", 1250, entities.Expense, "Food & Dining", "noodles", 1},
+		}},
 }
 
 func main() {
@@ -77,9 +88,11 @@ func main() {
 		repositories.NewRefreshTokenRepository(db),
 		cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL,
 	)
+	categoryRepo := repositories.NewCategoryRepository(db)
+	categorySvc := services.NewCategoryService(categoryRepo)
 	transactionSvc := services.NewTransactionService(
 		repositories.NewTransactionRepository(db),
-		repositories.NewCategoryRepository(db),
+		categoryRepo,
 	)
 
 	count := 0
@@ -89,9 +102,21 @@ func main() {
 			log.Fatalf("Failed to register %s: %v", u.email, err)
 		}
 
+		for _, c := range u.categories {
+			if _, err := categorySvc.Create(ctx, user.ID, c.typ, c.name); err != nil {
+				log.Fatalf("Failed to create category %q for %s: %v", c.name, u.email, err)
+			}
+		}
+
 		for _, t := range u.transactions {
+			category, err := categoryRepo.FindByName(ctx, user.ID, t.typ, t.category)
+			if err != nil {
+				log.Fatalf("Category %q not found for %s: %v", t.category, u.email, err)
+			}
+
 			created, err := transactionSvc.Create(ctx, user.ID, entities.Input{
 				Title: t.title, Amount: t.amount, Type: t.typ, Note: t.note,
+				CategoryID: category.ID,
 			})
 			if err != nil {
 				log.Fatalf("Failed to create %q for %s: %v", t.title, u.email, err)
