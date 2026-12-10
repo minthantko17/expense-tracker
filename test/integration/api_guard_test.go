@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"expense-tracker/internal/domain/entities"
 )
 
 // checks a 401 response of the auth guard: status, message, and the WWW-Authenticate header
@@ -29,9 +31,9 @@ func getTransactionsWithHeader(t *testing.T, header string) *httptest.ResponseRe
 	return rec
 }
 
-// TestAPI Guard: 12 frames
+// TestAPI Guard: 17 frames
 
-func TestAPI_Guard_NoHeaderOnEveryRoute(t *testing.T) { // T2 x Q1..Q6
+func TestAPI_Guard_NoHeaderOnEveryRoute(t *testing.T) { // T2 x Q1..Q11
 	routes := []struct {
 		name   string
 		method string
@@ -44,6 +46,11 @@ func TestAPI_Guard_NoHeaderOnEveryRoute(t *testing.T) { // T2 x Q1..Q6
 		{"Q4_PUT_transactions_id", http.MethodPut, "/transactions/1", sampleTransactionInput()},
 		{"Q5_DELETE_transactions_id", http.MethodDelete, "/transactions/1", nil},
 		{"Q6_GET_summary", http.MethodGet, "/transactions/summary", nil},
+		{"Q7_GET_categories", http.MethodGet, "/categories", nil},
+		{"Q8_POST_categories", http.MethodPost, "/categories", entities.CategoryInput{Type: entities.Expense, Name: "Gym"}},
+		{"Q9_PATCH_categories_id", http.MethodPatch, "/categories/1", entities.CategoryUpdateInput{Name: "Gym"}},
+		{"Q10_DELETE_categories_id", http.MethodDelete, "/categories/1", nil},
+		{"Q11_POST_categories_id_restore", http.MethodPost, "/categories/1/restore", nil},
 	}
 	for _, r := range routes {
 		t.Run(r.name, func(t *testing.T) {

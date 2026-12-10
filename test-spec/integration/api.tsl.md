@@ -5,7 +5,7 @@ Same notation as the other specs (annotations: `[error]`, `[single]`, `[property
 
 Integration spec: the tests send real HTTP requests to the real handler (`app.NewHandler`) on a real MySQL 8.4 (throwaway container). Nothing is faked: handler, middleware, service, repository and SQL all run.
 
-In this spec, the **caller** is the user who sends the request (logged in with a valid access token unless a frame says otherwise), and **another user** is a second user who owns some transactions, to prove the caller cannot reach them.
+In this spec, the **caller** is the user who sends the request (logged in with a valid access token unless a frame says otherwise), and **another user** is a second user who owns some transactions and categories, to prove the caller cannot reach them.
 
 This spec checks:
 - the right **status code and JSON body** for each case
@@ -47,14 +47,15 @@ Rules that hold for every frame:
 | `ErrEmailTaken` | 409 | `email already registered` |
 | `ErrNotFound` | 404 | `transaction not found` |
 | `ErrCategoryNotFound` (no such category, or it belongs to another user) | 404 | `category not found` |
+| `ErrSystemCategory` (a built-in category cannot be changed) | 403 | `system category cannot be modified` |
+| `ErrCategoryNameTaken` | 409 | `category name already in use` |
 | `ErrCategoryArchived` | 409 | `category is archived` |
+| `ErrCategoryLimit` | 422 | `category limit reached` |
 | anything else | 500 | `internal server error` (details only in the log) |
-
-(The category routes themselves, `/categories`, have their own spec. Here only the two category errors that the transaction routes can return are listed.)
 
 ### Auth guard (the middleware)
 
-Every `/transactions` route needs the header `Authorization: Bearer <access token>`. Otherwise return 401, with the header `WWW-Authenticate: Bearer`. The message is `missing or malformed Authorization header` when the header is absent, is not `Bearer <something>`, or has an empty token. It is `invalid or expired token` when the token is not accepted. `/health`, `/docs` and `/auth/*` need no token.
+Every `/transactions` and `/categories` route needs the header `Authorization: Bearer <access token>`. Otherwise return 401, with the header `WWW-Authenticate: Bearer`. The message is `missing or malformed Authorization header` when the header is absent, is not `Bearer <something>`, or has an empty token. It is `invalid or expired token` when the token is not accepted. `/health`, `/docs` and `/auth/*` need no token.
 
 ### Routes
 
@@ -71,8 +72,13 @@ Every `/transactions` route needs the header `Authorization: Bearer <access toke
 | `PUT /transactions/{id}` | 200 the changed transaction |
 | `DELETE /transactions/{id}` | 204, no body |
 | `GET /transactions/summary` | 200 `{total_income, total_expense, balance}` (balance = income - expense) |
+| `GET /categories?type=&include_archived=` | 200 a list: the built-in categories first, then the caller's own. Archived ones only with `include_archived=true`. Never an `user_id` field |
+| `POST /categories` | 201 the category. The owner is always the caller. If the caller has an archived category with that name and type, it is restored instead (same id) |
+| `PATCH /categories/{id}` | 200 the renamed category (only `name` is accepted) |
+| `DELETE /categories/{id}` | 200 `{"result":"deleted"}`, or `{"result":"archived"}` when transactions still use it |
+| `POST /categories/{id}/restore` | 200 the restored category |
 
-A transaction of another user is the same as one that does not exist: 404.
+A transaction or category of another user is the same as one that does not exist: 404.
 
 ### Not tested here
 
@@ -160,7 +166,7 @@ Extra checks:
 
 Frames: O1xS1, O1xS2, O2 = **3**
 
-### 2.5 The auth guard on /transactions routes (12 frames)
+### 2.5 The auth guard on the protected routes (17 frames)
 
 ```
 Parameter: Route
@@ -171,6 +177,11 @@ Parameter: Route
     Q4  PUT    /transactions/{id}
     Q5  DELETE /transactions/{id}
     Q6  GET    /transactions/summary
+    Q7  GET    /categories
+    Q8  POST   /categories
+    Q9  PATCH  /categories/{id}
+    Q10 DELETE /categories/{id}
+    Q11 POST   /categories/{id}/restore
 
 Parameter: Authorization header
   Category: State
@@ -184,11 +195,11 @@ Parameter: Authorization header
     T8  a refresh token sent as an access token                [error] [single]  -> 401 "invalid or expired token"
 ```
 
-T2 is tried on **every** route (Q1 to Q6), to prove that no route is left open. T3 to T8 are tried on one route only (Q2), because the middleware is the same for all routes.
+T2 is tried on **every** route (Q1 to Q11), to prove that no route is left open. T3 to T8 are tried on one route only (Q2), because the middleware is the same for all routes.
 
 Extra check on every frame: the response has the header `WWW-Authenticate: Bearer`.
 
-Frames: T2 x Q1..Q6 = 6, T3..T8 on Q2 = 6 → **12**
+Frames: T2 x Q1..Q11 = 11, T3..T8 on Q2 = 6 → **17**
 
 ### 2.6 POST /transactions (9 frames)
 
@@ -337,6 +348,127 @@ No seeding by SQL: this one test shows that the endpoints work **together**.
 
 Frames: **1**
 
+### 2.14 GET /categories (5 frames)
+
+```
+Environment: Categories
+  Category: What exists
+    L1  the caller has own categories of both types (one of them archived), and another user has some too   [property hasOwn]
+
+Parameter: query "type"
+  Category: Value
+    Y1  absent                                                 [if hasOwn]
+    Y2  "income"                                               [single] [if hasOwn]
+    Y3  "bonus" (not a valid type)                             [error]  -> 400 "type must be 'income' or 'expense'" (service's message)
+
+Parameter: query "include_archived"
+  Category: Value
+    A1  absent                                                 [if hasOwn]
+    A2  "true"                                                 [single] [if hasOwn]
+    A3  "maybe" (not true or false)                            [error] [single]  -> 400 "include_archived must be true or false"
+```
+
+Extra checks:
+- **L1 x Y1 x A1 (normal):** 200; the built-in categories come first, then the caller's own active ones; no archived category and nothing of the other user. Each item has `id`, `type`, `name`, `archived_at` (null when active) and `created_at`, and **no** `user_id`.
+- **L1 x Y2:** only income categories.
+- **L1 x A2:** the archived own category is in the list, with `archived_at` set.
+
+Frames: L1xY1xA1, Y2, A2, Y3, A3 = **5**
+
+### 2.15 POST /categories (8 frames)
+
+```
+Parameter: Request body
+  Category: Content
+    B1  a valid expense category, e.g. {"type":"expense","name":"Gym"}   [property valid]
+    B2  not JSON                                               [error]  -> 400 "invalid json body"
+    B3  has an extra field, e.g. "user_id": 5                  [error] [single]  -> 400 "invalid json body"
+    B4  a name with only spaces                                [error]  -> 400 "name is required" (service's message)
+
+  Category: Name already in use (the rest of the body is valid)
+    E1  the name of a built-in category of the same type, in another letter case ("food & dining")   [error]  -> 409 "category name already in use"
+    E2  the caller's own active category, in another letter case ("gym" when "Gym" exists)           [error]  -> 409 "category name already in use"
+    E3  the caller's own ARCHIVED category with that name       [single]  -> 201, the archived category comes back (same id, archived_at null)
+
+  Category: Limit
+    M1  the caller already has 20 active custom categories     [error] [single]  -> 422 "category limit reached"
+```
+
+Extra checks:
+- **B1:** 201; the body has an `id` and the same type and name, `archived_at` is null; the stored row belongs to the caller; the other user does not see it in their list.
+- **B2 to M1 (errors):** nothing is saved. B3 proves a client cannot choose the owner.
+- **E3:** the caller still has only one category with that name.
+
+Frames: B1, B2, B3, B4, E1, E2, E3, M1 = **8**
+
+### 2.16 PATCH /categories/{id} (6 frames)
+
+```
+Parameter: id and body
+  Category: category in the path
+    J1  an own, active category                                [property own]
+    J2  a category of another user                             [error]  -> 404 "category not found", the other user's category is unchanged
+    J3  not a number, e.g. "abc"                               [error]  -> 400 "invalid id"
+    J4  a built-in category                                    [error]  -> 403 "system category cannot be modified"
+    J5  an own, archived category                              [error]  -> 409 "category is archived"
+  Category: body
+    K1  a new name, e.g. {"name":"Fitness"}                    [if own]
+    K2  the body also has the field "type"                     [error] [single] [if own]  -> 400 "invalid json body" (the type can never change)
+```
+
+Extra checks:
+- **J1 x K1:** 200; the name is changed, the `id` and `type` are the same.
+- **K2:** the category is unchanged.
+
+Frames: J1xK1, K2, J2, J3, J4, J5 = **6**
+
+### 2.17 DELETE /categories/{id} (4 frames)
+
+```
+Parameter: category in the path
+  Category: State
+    D1  an own category that no transaction uses               -> 200 {"result":"deleted"}
+    D2  an own category that a transaction uses                -> 200 {"result":"archived"}
+    D3  a built-in category                                    [error]  -> 403 "system category cannot be modified"
+    D4  a category of another user                             [error]  -> 404 "category not found", the other user's category is unchanged
+```
+
+Extra checks:
+- **D1:** the category is gone, even with `include_archived=true`.
+- **D2:** the category is not in the default list but is in the list with `include_archived=true`; the transaction still shows it with `is_archived: true`.
+
+Frames: **4**
+
+### 2.18 POST /categories/{id}/restore (4 frames)
+
+```
+Parameter: category in the path
+  Category: State
+    V1  an own, archived category                              -> 200 the category with archived_at null
+    V2  a built-in category                                    [error]  -> 403 "system category cannot be modified"
+    V3  a category of another user                             [error]  -> 404 "category not found"
+    V4  an own, archived category, but the caller already has 20 active custom categories   [error] [single]  -> 422 "category limit reached"
+```
+
+Extra checks:
+- **V1:** the category is in the default list again.
+- **V3 and V4:** the category is still archived.
+
+Frames: **4**
+
+### 2.19 One category lifecycle (1 frame)
+
+```
+  Category: One user's use of a category
+    W2  create "Gym", add a transaction in it, delete it (it is archived, not removed), check it is hidden from the
+        list and shown with include_archived, check the transaction still shows it as archived, try a new transaction in it (409),
+        create "Gym" again (the same category comes back), add a new transaction in it (201)   [single]
+```
+
+No seeding by SQL for the categories: this test shows that the category endpoints and the transaction endpoints work **together**.
+
+Frames: **1**
+
 ---
 
 ## 3. Frame count
@@ -347,7 +479,7 @@ Frames: **1**
 | 2.2 login | 4 |
 | 2.3 refresh | 4 |
 | 2.4 logout | 3 |
-| 2.5 auth guard | 12 |
+| 2.5 auth guard | 17 |
 | 2.6 create | 9 |
 | 2.7 list | 6 |
 | 2.8 get | 5 |
@@ -356,4 +488,10 @@ Frames: **1**
 | 2.11 summary | 3 |
 | 2.12 other routes | 3 |
 | 2.13 full flow | 1 |
-| **Total** | **66** |
+| 2.14 categories: list | 5 |
+| 2.15 categories: create | 8 |
+| 2.16 categories: rename | 6 |
+| 2.17 categories: delete | 4 |
+| 2.18 categories: restore | 4 |
+| 2.19 category lifecycle | 1 |
+| **Total** | **99** |
