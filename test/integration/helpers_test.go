@@ -200,9 +200,49 @@ func countTokens(t *testing.T) int {
 func inOneHour() time.Time  { return time.Now().UTC().Add(time.Hour).Truncate(time.Second) }
 func oneHourAgo() time.Time { return time.Now().UTC().Add(-time.Hour).Truncate(time.Second) }
 
-// Normal baseline valid transaction input. Fields can be changed as needed by tests.
+// Normal baseline valid transaction input (an expense in the built-in "Other" category).
+// Fields can be changed as needed by tests.
 func sampleTransactionInput() entities.Input {
-	return entities.Input{Title: "Lunch", Amount: 1234, Type: entities.Expense, Note: "with team"}
+	return entities.Input{Title: "Lunch", Amount: 1234, Type: entities.Expense, Note: "with team", CategoryID: otherExpenseID}
+}
+
+// The id of the built-in "Other" category of this type
+func otherCategoryID(typ entities.Type) int64 {
+	if typ == entities.Income {
+		return otherIncomeID
+	}
+	return otherExpenseID
+}
+
+// Returns the input with another type, and the built-in "Other" category of that type (so they match)
+func withType(in entities.Input, typ entities.Type) entities.Input {
+	in.Type, in.CategoryID = typ, otherCategoryID(typ)
+	return in
+}
+
+// Inserts a category with plain SQL and returns its id.
+// userID 0 = a system category (no owner). archived = already archived.
+func seedCategory(t *testing.T, userID int64, typ entities.Type, name string, archived bool) int64 {
+	t.Helper()
+	var owner, archivedAt any // nil is stored as NULL
+	if userID != 0 {
+		owner = userID
+	}
+	if archived {
+		archivedAt = time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	}
+	res, err := testDB.Exec(
+		`INSERT INTO categories (user_id, type, name, archived_at) VALUES (?, ?, ?, ?)`,
+		owner, typ, name, archivedAt,
+	)
+	if err != nil {
+		t.Fatalf("seed category %q: %v", name, err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		t.Fatalf("seed category %q: %v", name, err)
+	}
+	return id
 }
 
 // Rounded to whole seconds (since created_at stores whole seconds)
@@ -211,11 +251,16 @@ func hoursAgo(n int) time.Time {
 }
 
 // Inserts a transaction with plain SQL and returns its id.
+// The category is in.CategoryID, or the built-in "Other" of the input's type when it is 0.
 func seedTransaction(t *testing.T, userID int64, in entities.Input, createdAt time.Time) int64 {
 	t.Helper()
+	categoryID := in.CategoryID
+	if categoryID == 0 {
+		categoryID = otherCategoryID(in.Type)
+	}
 	res, err := testDB.Exec(
-		`INSERT INTO transactions (user_id, title, amount, type, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		userID, in.Title, in.Amount, in.Type, in.Note, createdAt,
+		`INSERT INTO transactions (user_id, category_id, title, amount, type, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		userID, categoryID, in.Title, in.Amount, in.Type, in.Note, createdAt,
 	)
 	if err != nil {
 		t.Fatalf("seed transaction: %v", err)
@@ -228,12 +273,15 @@ func seedTransaction(t *testing.T, userID int64, in entities.Input, createdAt ti
 }
 
 // Reads a row straight from the table (any owner), without the repository under test.
+// It includes the category, read with its own join.
 func storedTransaction(t *testing.T, id int64) entities.Transaction {
 	t.Helper()
 	var tx entities.Transaction
 	err := testDB.QueryRow(
-		`SELECT id, title, amount, type, note, created_at FROM transactions WHERE id = ?`, id,
-	).Scan(&tx.ID, &tx.Title, &tx.Amount, &tx.Type, &tx.Note, &tx.CreatedAt)
+		`SELECT t.id, t.title, t.amount, t.type, t.note, t.created_at, c.id, c.name, c.archived_at IS NOT NULL
+		FROM transactions t JOIN categories c ON c.id = t.category_id WHERE t.id = ?`, id,
+	).Scan(&tx.ID, &tx.Title, &tx.Amount, &tx.Type, &tx.Note, &tx.CreatedAt,
+		&tx.Category.ID, &tx.Category.Name, &tx.Category.IsArchived)
 	if err != nil {
 		t.Fatalf("read transaction %d: %v", id, err)
 	}

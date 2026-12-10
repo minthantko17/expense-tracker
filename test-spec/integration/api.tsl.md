@@ -46,7 +46,11 @@ Rules that hold for every frame:
 | `ErrInvalidToken` | 401 | `invalid or expired token` |
 | `ErrEmailTaken` | 409 | `email already registered` |
 | `ErrNotFound` | 404 | `transaction not found` |
+| `ErrCategoryNotFound` (no such category, or it belongs to another user) | 404 | `category not found` |
+| `ErrCategoryArchived` | 409 | `category is archived` |
 | anything else | 500 | `internal server error` (details only in the log) |
+
+(The category routes themselves, `/categories`, have their own spec. Here only the two category errors that the transaction routes can return are listed.)
 
 ### Auth guard (the middleware)
 
@@ -61,8 +65,8 @@ Every `/transactions` route needs the header `Authorization: Bearer <access toke
 | `POST /auth/login` | 200 `{access_token, refresh_token, expires_in}` |
 | `POST /auth/refresh` | 200 a new token pair. The old refresh token stops working |
 | `POST /auth/logout` | 204, no body. An unknown token is also 204 |
-| `POST /transactions` | 201 the saved transaction. The owner is always the caller |
-| `GET /transactions?type=` | 200 a list (`[]` when empty), the caller's own transactions only, newest first |
+| `POST /transactions` | 201 the saved transaction, with its `category` (`id`, `name`, `is_archived`). The owner is always the caller |
+| `GET /transactions?type=&category_id=` | 200 a list (`[]` when empty), the caller's own transactions only, newest first |
 | `GET /transactions/{id}` | 200 the transaction |
 | `PUT /transactions/{id}` | 200 the changed transaction |
 | `DELETE /transactions/{id}` | 204, no body |
@@ -186,25 +190,32 @@ Extra check on every frame: the response has the header `WWW-Authenticate: Beare
 
 Frames: T2 x Q1..Q6 = 6, T3..T8 on Q2 = 6 → **12**
 
-### 2.6 POST /transactions (5 frames)
+### 2.6 POST /transactions (9 frames)
 
 ```
 Parameter: Request body
   Category: Content
-    C1  a valid income (title, amount, type, note)             [property valid]
+    C1  a valid income (title, amount, type, note) with the built-in "Other" income category   [property valid]
     C2  amount 0                                               [error]  -> 400 "amount must be greater than 0" (service's message)
     C3  type "other"                                           [error]  -> 400 "type must be 'income' or 'expense'" (service's message)
     C4  not JSON                                               [error]  -> 400 "invalid json body"
     C5  has an extra field, e.g. "user_id": 5                  [error] [single]  -> 400 "invalid json body"
+
+  Category: category_id (the rest of the body is valid)
+    G1  missing                                                [error]  -> 400 "category_id is required"
+    G2  a category of another user                             [error]  -> 404 "category not found"
+    G3  a category of the other type (an expense category on an income transaction)   [error]  -> 400 "category type must match transaction type"
+    G4  an archived category of the caller                     [error]  -> 409 "category is archived"
 ```
 
 Extra checks:
-- **C1:** 201; the body has an `id` and the same fields as the request; the owner of the saved row is the caller.
+- **C1:** 201; the body has an `id` and the same fields as the request; the owner of the saved row is the caller; `category` is `{id, name: "Other", is_archived: false}`.
 - **C5:** no row is saved, so a client cannot choose the owner.
+- **G1 to G4:** no row is saved.
 
-Frames: **5**
+Frames: **9**
 
-### 2.7 GET /transactions (4 frames)
+### 2.7 GET /transactions (6 frames)
 
 ```
 Environment: the caller's transactions
@@ -217,14 +228,21 @@ Parameter: query "type"
     Y1  absent                                                 [if hasRows]
     Y2  "income"                                               [single] [if hasRows]
     Y3  "bonus" (not a valid type)                             [error]  -> 400 "type must be 'income' or 'expense'" (service's message)
+
+Parameter: query "category_id"
+  Category: Value
+    X1  absent                                                 [if hasRows]  (same as Y1)
+    X2  the id of one of the caller's categories, used by some of the rows   [single] [if hasRows]
+    X3  "abc" (not a number)                                   [error] [single]  -> 400 "invalid category_id"
 ```
 
 Extra checks:
 - **L1:** 200 and the body is `[]` (an empty JSON list, not `null`).
 - **L2 x Y1:** only the caller's rows, newest first.
 - **L2 x Y2:** only the caller's income rows.
+- **L2 x X2:** only the caller's rows of that category.
 
-Frames: L1, L2xY1, L2xY2, Y3 = **4**
+Frames: L1, L2xY1, L2xY2, Y3, L2xX2, X3 = **6**
 
 ### 2.8 GET /transactions/{id} (5 frames)
 
@@ -242,7 +260,7 @@ Extra check on I1: 200 and the body has the stored values.
 
 Frames: **5**
 
-### 2.9 PUT /transactions/{id} (5 frames)
+### 2.9 PUT /transactions/{id} (6 frames)
 
 ```
 Parameter: id and body
@@ -252,15 +270,17 @@ Parameter: id and body
     J3  an id nobody has                                       [error]  -> 404 "transaction not found"
     J4  not a number, e.g. "abc"                               [error]  -> 400 "invalid id"
   Category: body
-    K1  valid, with values different from the stored ones      [if own]
+    K1  valid, with values different from the stored ones (and another category)   [if own]
     K2  amount 0                                               [error] [if own]  -> 400 "amount must be greater than 0" (service's message)
+    K3  the transaction's category has been archived since, and the body keeps that category   [single] [if own]  -> 200
 ```
 
 Extra checks:
-- **J1 x K1:** 200; the response and the stored row have the new values.
+- **J1 x K1:** 200; the response and the stored row have the new values, including the new category.
 - **J2:** the other user's transaction is unchanged.
+- **J1 x K3:** 200. Keeping an archived category is allowed, so the user can still fix the title or note. (Switching **to** an archived category is the same rule as POST frame G4 and is not repeated here.)
 
-Frames: J1xK1, J1xK2, J2, J3, J4 = **5**
+Frames: J1xK1, J1xK2, J1xK3, J2, J3, J4 = **6**
 
 ### 2.10 DELETE /transactions/{id} (4 frames)
 
@@ -328,12 +348,12 @@ Frames: **1**
 | 2.3 refresh | 4 |
 | 2.4 logout | 3 |
 | 2.5 auth guard | 12 |
-| 2.6 create | 5 |
-| 2.7 list | 4 |
+| 2.6 create | 9 |
+| 2.7 list | 6 |
 | 2.8 get | 5 |
-| 2.9 update | 5 |
+| 2.9 update | 6 |
 | 2.10 delete | 4 |
 | 2.11 summary | 3 |
 | 2.12 other routes | 3 |
 | 2.13 full flow | 1 |
-| **Total** | **59** |
+| **Total** | **66** |
