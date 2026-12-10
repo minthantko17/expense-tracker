@@ -77,7 +77,10 @@ func main() {
 		repositories.NewRefreshTokenRepository(db),
 		cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL,
 	)
-	transactionSvc := services.NewTransactionService(repositories.NewTransactionRepository(db))
+	transactionSvc := services.NewTransactionService(
+		repositories.NewTransactionRepository(db),
+		repositories.NewCategoryRepository(db),
+	)
 
 	count := 0
 	for _, u := range demoUsers {
