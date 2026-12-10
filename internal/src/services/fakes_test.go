@@ -103,6 +103,121 @@ func archivedCategory(id int64, typ entities.Type) entities.Category {
 	return entities.Category{ID: id, Type: typ, ArchivedAt: &at}
 }
 
+// --- Fake Category Repository (what CategoryService uses) ---
+type fakeCategoryRepo struct {
+	categoryRepository
+
+	// what each method returns
+	list       []entities.Category
+	listErr    error
+	cat        entities.Category // GetByID
+	getErr     error
+	found      entities.Category // FindByName
+	findErr    error
+	count      int // CountActive
+	countErr   error
+	created    entities.Category
+	createErr  error
+	renamed    entities.Category
+	renameErr  error
+	deleteErr  error
+	archiveErr error
+	restored   entities.Category
+	restoreErr error
+
+	// what it received (the last call)
+	calls              []string // the methods that were called, in order
+	gotUserID          int64
+	gotID              int64
+	gotType            entities.Type // List, Create
+	gotName            string        // Create, Rename
+	gotIncludeArchived bool
+	gotFindType        entities.Type
+	gotFindName        string
+}
+
+// A repository that finds no category by name, unless a test says otherwise
+func newCategoryRepo() *fakeCategoryRepo {
+	return &fakeCategoryRepo{findErr: entities.ErrCategoryNotFound}
+}
+
+// How many times a method was called
+func (f *fakeCategoryRepo) callCount(method string) int {
+	n := 0
+	for _, c := range f.calls {
+		if c == method {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fakeCategoryRepo) List(ctx context.Context, userID int64, typ entities.Type, includeArchived bool) ([]entities.Category, error) {
+	f.calls = append(f.calls, "List")
+	f.gotUserID = userID
+	f.gotType = typ
+	f.gotIncludeArchived = includeArchived
+	return f.list, f.listErr
+}
+
+func (f *fakeCategoryRepo) GetByID(ctx context.Context, userID, id int64) (entities.Category, error) {
+	f.calls = append(f.calls, "GetByID")
+	f.gotUserID = userID
+	f.gotID = id
+	return f.cat, f.getErr
+}
+
+func (f *fakeCategoryRepo) FindByName(ctx context.Context, userID int64, typ entities.Type, name string) (entities.Category, error) {
+	f.calls = append(f.calls, "FindByName")
+	f.gotUserID = userID
+	f.gotFindType = typ
+	f.gotFindName = name
+	return f.found, f.findErr
+}
+
+func (f *fakeCategoryRepo) CountActive(ctx context.Context, userID int64) (int, error) {
+	f.calls = append(f.calls, "CountActive")
+	f.gotUserID = userID
+	return f.count, f.countErr
+}
+
+func (f *fakeCategoryRepo) Create(ctx context.Context, userID int64, typ entities.Type, name string) (entities.Category, error) {
+	f.calls = append(f.calls, "Create")
+	f.gotUserID = userID
+	f.gotType = typ
+	f.gotName = name
+	return f.created, f.createErr
+}
+
+func (f *fakeCategoryRepo) Rename(ctx context.Context, userID, id int64, name string) (entities.Category, error) {
+	f.calls = append(f.calls, "Rename")
+	f.gotUserID = userID
+	f.gotID = id
+	f.gotName = name
+	return f.renamed, f.renameErr
+}
+
+func (f *fakeCategoryRepo) Delete(ctx context.Context, userID, id int64) error {
+	f.calls = append(f.calls, "Delete")
+	f.gotUserID = userID
+	f.gotID = id
+	return f.deleteErr
+}
+
+func (f *fakeCategoryRepo) Archive(ctx context.Context, userID, id int64) error {
+	f.calls = append(f.calls, "Archive")
+	f.gotUserID = userID
+	f.gotID = id
+	return f.archiveErr
+}
+
+func (f *fakeCategoryRepo) Restore(ctx context.Context, userID, id int64) (entities.Category, error) {
+	f.calls = append(f.calls, "Restore")
+	f.gotUserID = userID
+	f.gotID = id
+	return f.restored, f.restoreErr
+}
+
 // --- Fake User Repository ---
 type fakeUserRepo struct {
 	userRepository

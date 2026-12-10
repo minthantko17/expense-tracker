@@ -126,7 +126,10 @@ func (s *CategoryService) Delete(
 	err := s.repo.Delete(ctx, userID, id)
 	// soft delete (archive) if category is used by transactions
 	if errors.Is(err, entities.ErrCategoryInUse) {
-		return entities.CategoryArchived, s.repo.Archive(ctx, userID, id)
+		if err := s.repo.Archive(ctx, userID, id); err != nil {
+			return "", err
+		}
+		return entities.CategoryArchived, nil
 	}
 	if err != nil {
 		return "", err
