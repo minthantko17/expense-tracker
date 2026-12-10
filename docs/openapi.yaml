@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Expense Tracker API
-  description: Small CRUD API for tracking income and expenses. Amounts are integer cents (1234 = 12.34). Transactions belong to the logged-in user.
+  description: Small CRUD API for tracking income and expenses. Amounts are integer cents (1234 = 12.34). Transactions belong to the logged-in user. Every transaction has a category of the same type (income or expense), either a built-in system category or a custom one of the user.
   version: 1.0.0
 
 servers:
@@ -14,6 +14,7 @@ tags:
   - name: auth
   - name: system
   - name: transactions
+  - name: categories
 
 paths:
   /health:
@@ -154,6 +155,14 @@ paths:
           description: Only return this type. Omit (or leave empty) for all.
           schema:
             $ref: "#/components/schemas/TransactionType"
+        - name: category_id
+          in: query
+          required: false
+          description: Only return transactions of this category (archived categories work too).
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
       responses:
         "200":
           description: List of transactions
@@ -187,6 +196,16 @@ paths:
                 $ref: "#/components/schemas/Transaction"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/CategoryNotFound"
+        "409":
+          description: The category is archived
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: category is archived
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -255,7 +274,21 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
-          $ref: "#/components/responses/NotFound"
+          description: Transaction not found, or category not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: transaction not found
+        "409":
+          description: Switching to an archived category is not allowed (keeping the one it already has is fine)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: category is archived
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -272,6 +305,170 @@ paths:
           $ref: "#/components/responses/NotFound"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /categories:
+    get:
+      tags: [categories]
+      summary: List categories (system ones first, then your own, by name)
+      parameters:
+        - name: type
+          in: query
+          required: false
+          description: Only return categories of this type. Omit for all.
+          schema:
+            $ref: "#/components/schemas/TransactionType"
+        - name: include_archived
+          in: query
+          required: false
+          description: Also return archived categories (deleted, but still used by transactions).
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: List of categories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [categories]
+      summary: Create a custom category (or restore your archived one with the same name and type)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategoryInput"
+      responses:
+        "201":
+          description: Created (or restored)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Name already used by a system category or one of your active categories (case is ignored)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: category name already in use
+        "422":
+          $ref: "#/components/responses/CategoryLimit"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /categories/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+        example: 27
+    patch:
+      tags: [categories]
+      summary: Rename one of your categories (the type can never change)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategoryRename"
+      responses:
+        "200":
+          description: The renamed category
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/SystemCategory"
+        "404":
+          $ref: "#/components/responses/CategoryNotFound"
+        "409":
+          description: Name already in use, or the category is archived
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: category name already in use
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [categories]
+      summary: Delete one of your categories (if transactions use it, it is archived instead)
+      responses:
+        "200":
+          description: What happened to the category
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/SystemCategory"
+        "404":
+          $ref: "#/components/responses/CategoryNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /categories/{id}/restore:
+    post:
+      tags: [categories]
+      summary: Bring an archived category back (does nothing if it is already active)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          example: 27
+      responses:
+        "200":
+          description: The restored category
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/SystemCategory"
+        "404":
+          $ref: "#/components/responses/CategoryNotFound"
+        "422":
+          $ref: "#/components/responses/CategoryLimit"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -343,7 +540,7 @@ components:
 
     TransactionInput:
       type: object
-      required: [title, amount, type]
+      required: [title, amount, type, category_id]
       additionalProperties: false
       properties:
         title:
@@ -363,6 +560,12 @@ components:
           type: string
           maxLength: 255
           example: noodles
+        category_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: A category of the same type that is not archived (an update may keep the archived one it already has).
+          example: 1
 
     Transaction:
       type: object
@@ -383,6 +586,8 @@ components:
         note:
           type: string
           example: noodles
+        category:
+          $ref: "#/components/schemas/CategoryRef"
         created_at:
           type: string
           format: date-time
@@ -403,6 +608,75 @@ components:
           type: integer
           format: int64
           example: 446750
+
+    Category:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 27
+        type:
+          $ref: "#/components/schemas/TransactionType"
+        name:
+          type: string
+          example: Gym
+        archived_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When it was archived. null means active.
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-10T08:17:26Z"
+
+    CategoryInput:
+      type: object
+      required: [type, name]
+      additionalProperties: false
+      properties:
+        type:
+          $ref: "#/components/schemas/TransactionType"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 30
+          example: Gym
+
+    CategoryRename:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 30
+          example: Fitness
+
+    CategoryRef:
+      type: object
+      description: The category of a transaction
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 27
+        name:
+          type: string
+          example: Gym
+        is_archived:
+          type: boolean
+          example: false
+
+    DeleteResult:
+      type: object
+      properties:
+        result:
+          type: string
+          enum: [deleted, archived]
+          description: "deleted = removed for good. archived = hidden, because transactions still use it."
 
     Error:
       type: object
@@ -436,6 +710,30 @@ components:
             $ref: "#/components/schemas/Error"
           example:
             error: transaction not found
+    CategoryNotFound:
+      description: Category not found (or it belongs to another user)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: category not found
+    SystemCategory:
+      description: System categories cannot be changed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: system category cannot be modified
+    CategoryLimit:
+      description: You reached the limit of custom categories
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: category limit reached
     InternalError:
       description: Unexpected server error
       content:

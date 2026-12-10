@@ -3,7 +3,7 @@ export
 
 DB_URL = mysql://$(DB_USER):$(DB_PASSWORD)@tcp($(DB_HOST):$(DB_PORT))/$(DB_NAME)
 
-.PHONY: help run build check test test-cover test-integration tidy db-up db-down db-reset migrate-up migrate-down migrate-version
+.PHONY: help run build check test test-cover test-integration tidy db-up db-down db-reset db-seed migrate-up migrate-down migrate-version
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
@@ -27,7 +27,7 @@ test-cover: ## Run unit tests and show coverage per function
 	@rm -f coverage.out
 
 test-integration: ## Run integration tests (needs Docker running)
-	go test -tags=integration -count=1 ./...
+	go test -tags=integration -count=1 ./test/integration/
 
 tidy: ## Sync go.mod with the imports from code
 	go mod tidy
@@ -44,6 +44,9 @@ db-reset: ## Delete volume, recreate db, apply migrations
 	@echo "waiting for MySQL..."
 	@until docker exec expense_tracker_db mysqladmin ping -h127.0.0.1 -uroot -p$(DB_ROOT_PASSWORD) --silent >/dev/null 2>&1; do sleep 1; done
 	$(MAKE) migrate-up
+
+db-seed: ## Add demo users and transactions (empty database only, see cmd/seed)
+	go run ./cmd/seed
 
 migrate-up: ## Apply all new migrations
 	migrate -path migrations -database "$(DB_URL)" up

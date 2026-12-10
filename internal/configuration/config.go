@@ -37,7 +37,15 @@ func Load() Config {
 }
 
 func (c Config) DSN() string {
-	return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=true", c.DBUser, c.DBPassword, c.DBHost, c.DBPort, c.DBName)
+	return fmt.Sprintf(
+		"%s:%s@tcp(%s:%s)/%s?parseTime=true&time_zone=%%27%%2B00%%3A00%%27", //time_zone='+00:00' to align with UTC instead of local time
+		c.DBUser,
+		c.DBPassword,
+		c.DBHost,
+		c.DBPort,
+		c.DBName,
+	)
+	// NOTE: if DSN format is changed here, make sure to update the test setup (in test/integration/main_test.go) to maintain same parseTime and UTC session settings
 }
 
 func getEnv(key, fallback string) string {

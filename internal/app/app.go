@@ -17,11 +17,17 @@ func NewHandler(db *sql.DB, cfg configuration.Config) http.Handler {
 	userRepo := repositories.NewUserRepository(db)
 	refreshTokenRepo := repositories.NewRefreshTokenRepository(db)
 	authSvc := services.NewAuthService(userRepo, refreshTokenRepo, cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
+
+	categoryRepo := repositories.NewCategoryRepository(db)
+	categorySvc := services.NewCategoryService(categoryRepo)
+
 	transactionRepo := repositories.NewTransactionRepository(db)
-	transactionSvc := services.NewTransactionService(transactionRepo)
+	transactionSvc := services.NewTransactionService(transactionRepo, categoryRepo)
+
 	return gateways.NewGateway(
 		db,
 		authSvc,
 		transactionSvc,
+		categorySvc,
 	).Handler()
 }

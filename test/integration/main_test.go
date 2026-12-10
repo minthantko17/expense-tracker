@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"expense-tracker/internal/app"
 	"expense-tracker/internal/configuration"
+	"expense-tracker/internal/domain/entities"
 
 	_ "github.com/go-sql-driver/mysql" // registers "mysql" driver for sql.Open
 	"github.com/testcontainers/testcontainers-go"
@@ -35,6 +37,36 @@ const (
 	testSecret   = "test-secret-test-secret-test-secret-123"
 	testPassword = "password123"
 )
+
+// ids of the built-in "Other" categories (created by migration 005). Tests use them as the default category.
+var otherIncomeID, otherExpenseID int64
+
+func loadOtherCategories(ctx context.Context) error {
+	rows, err := testDB.QueryContext(ctx, `SELECT id, type FROM categories WHERE user_id IS NULL AND name = 'Other'`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var typ entities.Type
+		if err := rows.Scan(&id, &typ); err != nil {
+			return err
+		}
+		if typ == entities.Income {
+			otherIncomeID = id
+		} else {
+			otherExpenseID = id
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if otherIncomeID == 0 || otherExpenseID == 0 {
+		return errors.New(`the built-in "Other" categories are missing`)
+	}
+	return nil
+}
 
 func newHandler(secret string, accessTTL time.Duration) http.Handler {
 	return app.NewHandler(testDB, configuration.Config{
@@ -71,7 +103,8 @@ func run(m *testing.M) int {
 		return 1
 	}
 
-	dsn, err := container.ConnectionString(ctx, "parseTime=true") // parseTime=true turn MySQL time into GO time.Time
+	// NOTE: same parameters as configuration.DSN() (need to keep them in sync)
+	dsn, err := container.ConnectionString(ctx, "parseTime=true", "time_zone=%27%2B00%3A00%27")
 	if err != nil {
 		log.Printf("cannot get the connection string: %v", err)
 		return 1
@@ -87,6 +120,11 @@ func run(m *testing.M) int {
 
 	if err := testDB.PingContext(ctx); err != nil {
 		log.Printf("cannot reach the database: %v", err)
+		return 1
+	}
+
+	if err := loadOtherCategories(ctx); err != nil {
+		log.Printf("cannot load the built-in categories: %v", err)
 		return 1
 	}
 

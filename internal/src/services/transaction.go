@@ -17,17 +17,29 @@ type transactionRepository interface {
 	Summary(ctx context.Context, userID int64) (entities.Summary, error)
 }
 
-type TransactionService struct {
-	repo transactionRepository
+type categoryGetter interface {
+	GetByID(ctx context.Context, userID, id int64) (entities.Category, error)
 }
 
-func NewTransactionService(repo transactionRepository) *TransactionService {
-	return &TransactionService{repo: repo}
+type TransactionService struct {
+	repo       transactionRepository
+	categories categoryGetter
+}
+
+func NewTransactionService(repo transactionRepository, categories categoryGetter) *TransactionService {
+	return &TransactionService{
+		repo:       repo,
+		categories: categories,
+	}
 }
 
 func (s *TransactionService) Create(ctx context.Context, userID int64, in entities.Input) (entities.Transaction, error) {
 	in, err := validate(in)
 	if err != nil {
+		return entities.Transaction{}, err
+	}
+
+	if err := s.checkCategory(ctx, userID, in, 0); err != nil {
 		return entities.Transaction{}, err
 	}
 	return s.repo.Create(ctx, userID, in)
@@ -49,6 +61,15 @@ func (s *TransactionService) Update(ctx context.Context, userID int64, id int64,
 	if err != nil {
 		return entities.Transaction{}, err
 	}
+
+	current, err := s.repo.GetByID(ctx, userID, id) // ErrNotFound if not owner
+	if err != nil {
+		return entities.Transaction{}, err
+	}
+	if err := s.checkCategory(ctx, userID, in, current.Category.ID); err != nil {
+		return entities.Transaction{}, err
+	}
+
 	return s.repo.Update(ctx, userID, id, in)
 }
 
@@ -83,4 +104,30 @@ func validate(in entities.Input) (entities.Input, error) {
 		return in, &entities.ValidationError{Message: "note must be at most 255 characters"}
 	}
 	return in, nil
+}
+
+// To make sure the category can be used for this transaction.
+// currentCategoryID is the category the transaction already has (0 for a new one).
+func (s *TransactionService) checkCategory(
+	ctx context.Context,
+	userID int64,
+	in entities.Input,
+	currentCategoryID int64,
+) error {
+	if in.CategoryID <= 0 {
+		return &entities.ValidationError{Message: "category_id is required"}
+	}
+
+	c, err := s.categories.GetByID(ctx, userID, in.CategoryID) // ErrCategoryNotFound if not visible
+	if err != nil {
+		return err
+	}
+	if c.Type != in.Type {
+		return &entities.ValidationError{Message: "category type must match transaction type"}
+	}
+	// Keeping an archived(soft deleted) category is allowed, but switching to archived is denied.
+	if c.IsArchived() && c.ID != currentCategoryID {
+		return entities.ErrCategoryArchived
+	}
+	return nil
 }

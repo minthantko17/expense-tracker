@@ -15,6 +15,7 @@ The "environment" is the state of the `transactions` table (and who owns each ro
 | Owners | `seedUser(t, email)`. Most tests use two users: "me" and "other" |
 | Rows in a given state | `seedTransaction(t, userID, input, createdAt)` helper. Plain SQL, not the repository under test, and `createdAt` can be set so ordering is testable |
 | Reading the table | `countTransactions(t, userID)` helper, plain SQL |
+| Categories | The built-in "Other" categories (one for income, one for expense) come from migration 005, so they exist in every test. `seedCategory(t, userID, type, name, archived)` adds a custom one with plain SQL. `seedTransaction` uses the input's `CategoryID`, or the built-in "Other" of the input's type when it is 0 |
 | Time | `created_at` is a `TIMESTAMP` (whole seconds). Ordering tests set `created_at` by hand, so no sleeping |
 
 Rules that hold for every method:
@@ -30,17 +31,18 @@ What the database itself enforces:
 | `type` is `income` or `expense` | `ENUM`, strict mode rejects anything else |
 | `title` at most 255 characters, `note` at most 255 | `VARCHAR(255)`, strict mode rejects longer |
 | The row must belong to an existing user | foreign key `user_id` -> `users(id)` |
+| The row must use an existing category | foreign key `category_id` -> `categories(id)` |
 | Deleting a user deletes their transactions | `ON DELETE CASCADE` |
 
 ---
 
 ## 1. Method descriptions (rules)
 
-The repository does no validation of its own (the service does). It only stores and looks up rows, always filtered by `user_id`.
+The repository does no validation of its own (the service does, including "the category exists, has the right type and is not archived"). It only stores and looks up rows, always filtered by `user_id`. Every row it returns carries its category as `Category{ID, Name, IsArchived}` (from a join), and `IsArchived` is true for an archived category: a transaction keeps showing its category after it is archived.
 
 ### Create(userID, input)
 
-Saves a new row for this user and returns it as stored (with the new `id` and `created_at` set by the database). If the database refuses the values (amount 0, unknown type, too-long title, unknown user), the error is returned as it is, and nothing is saved.
+Saves a new row for this user (with `input.CategoryID`) and returns it as stored (with the new `id` and `created_at` set by the database, and its category). If the database refuses the values (amount 0, unknown type, too-long title, unknown user, unknown category), the error is returned as it is, and nothing is saved.
 
 ### GetByID(userID, id)
 
@@ -51,11 +53,12 @@ Returns the row if it exists **and** belongs to this user. Otherwise return `Err
 Returns all rows of this user, newest first (`created_at` descending; rows with the same second: higher `id` first).
 - if `filter.Type` is empty return both types
 - if `filter.Type` is `income` or `expense` return only that type
+- if `filter.CategoryID` is not 0 return only rows of that category (it can be combined with the type)
 - if there is nothing to return, return an empty list (not `nil`) and no error
 
 ### Update(userID, id, input)
 
-Replaces `title`, `amount`, `type` and `note` of this user's row and returns the row as stored. `id` and `created_at` do not change. If no row with this id belongs to this user return `ErrNotFound`, and change nothing. Saving the same values again is fine (it is not an error even though MySQL changes 0 rows).
+Replaces `title`, `amount`, `type`, `note` and the category of this user's row and returns the row as stored. `id` and `created_at` do not change. If no row with this id belongs to this user return `ErrNotFound`, and change nothing. Saving the same values again is fine (it is not an error even though MySQL changes 0 rows).
 
 ### Delete(userID, id)
 
@@ -69,8 +72,6 @@ Returns `TotalIncome` (sum of this user's income amounts) and `TotalExpense` (su
 
 - Validation of title, amount and type before saving: the service (unit tests)
 - Two requests changing the same row at the same moment: needs concurrent requests
-- Dates after the year 2038 (the `TIMESTAMP` limit)
-- The time zone of the MySQL session (same note as in the refresh token spec): `created_at` is only compared for order here, never against the clock
 
 ---
 
@@ -103,14 +104,18 @@ Parameter: Input
   Category: Note
     N1  a normal note                                          [if userExists]
     N2  empty                                                  [single] [if userExists]
+
+  Category: Category
+    K1  the built-in "Other" category of the right type        [if userExists]
+    K2  an id that no category has                             [error] [if userExists]  -> an error from the database (foreign key)
 ```
 
 Extra checks:
-- **Normal (U1 x T1 x A2 x L1 x N1):** no error; `id` is greater than 0; the fields equal the input; `created_at` is set; `GetByID` finds the same row for this user; the other user does not see it.
+- **Normal (U1 x T1 x A2 x L1 x N1 x K1):** no error; `id` is greater than 0; the fields equal the input; `created_at` is set; `category` is `{id, name: "Other", is_archived: false}`; `GetByID` finds the same row for this user; the other user does not see it.
 - **T2, A1, L2, N2:** the saved values come back unchanged (L2: all 255 characters; N2: empty note is `""`).
 - **Every error frame:** the error is not `nil`, the returned transaction is empty, and the table has no row.
 
-Frames: normal 1, T2 1, A1 1, L2 1, N2 1, T3 1, A3 1, L3 1, U2 1 = **9**
+Frames: normal 1, T2 1, A1 1, L2 1, N2 1, T3 1, A3 1, L3 1, U2 1, K2 1 = **10**
 
 ### 2.2 GetByID
 
@@ -124,11 +129,15 @@ Environment: Transactions table
   Category: Other rows in the table
     O1  none
     O2  one other row of mine and one row of another user      [single] [if rowIsMine]  (must return the right one)
+
+  Category: The row's category
+    A1  an active category                                     [if rowIsMine]
+    A2  an archived category                                   [single] [if rowIsMine]  -> still returned, with is_archived true
 ```
 
-Extra check on the found frames: all fields equal what was stored, `created_at` is set.
+Extra check on the found frames: all fields equal what was stored, `created_at` is set, and `category` has the stored category's id and name.
 
-Frames: G1 x O1 = 1, G1 x O2 `[single]` 1, G2 1, G3 1 = **4**
+Frames: G1 x O1 x A1 = 1, G1 x O2 `[single]` 1, G1 x A2 `[single]` 1, G2 1, G3 1 = **5**
 
 ### 2.3 List
 
@@ -149,6 +158,7 @@ Parameter: filter
     F2  income                                                 [if hasRows]  -> only income
     F3  expense                                                [if hasRows]  -> only expense
     F4  income, but this user has only expense rows            [single] -> empty list
+    F5  a category id, used by some of this user's rows        [single] [if hasRows] -> only the rows of that category
 ```
 
 Extra checks:
@@ -158,7 +168,7 @@ Extra checks:
 - **F2 / F3:** every returned row has that type and the order is still newest first.
 - **X2:** no row of the other user is in any result.
 
-Frames: R1 1, R2 x X2 x F1 1, R2 x X2 x F2 1, R2 x X2 x F3 1, R3 `[single]` 1, F4 `[single]` 1 = **6**
+Frames: R1 1, R2 x X2 x F1 1, R2 x X2 x F2 1, R2 x X2 x F3 1, R3 `[single]` 1, F4 `[single]` 1, F5 `[single]` 1 = **7**
 
 ### 2.4 Update
 
@@ -171,13 +181,13 @@ Environment: Transactions table
 
 Parameter: New values
   Category: Values
-    V1  different from the stored ones (all four fields)       [if rowIsMine]
+    V1  different from the stored ones (all fields, and another category)   [if rowIsMine]
     V2  exactly the same as the stored ones                    [single] [if rowIsMine]
     V3  amount 0                                               [error] [if rowIsMine]  -> an error from the database (check)
 ```
 
 Extra checks:
-- **W1 x V1:** the returned row has the new values, the same `id` and the same `created_at`. A second row of mine is not changed. `GetByID` shows the new values.
+- **W1 x V1:** the returned row has the new values (including the new category), the same `id` and the same `created_at`. A second row of mine is not changed. `GetByID` shows the new values.
 - **V2:** no error, the same row comes back.
 - **W3:** the other user's row is unchanged.
 - **V3 and every error frame:** the stored row is unchanged.
@@ -235,11 +245,11 @@ Frames: **1**
 
 | Method | Frames |
 |---|---|
-| Create | 9 |
-| GetByID | 4 |
-| List | 6 |
+| Create | 10 |
+| GetByID | 5 |
+| List | 7 |
 | Update | 5 |
 | Delete | 3 |
 | Summary | 5 |
 | Schema rule (cascade) | 1 |
-| **Total** | **33** |
+| **Total** | **36** |

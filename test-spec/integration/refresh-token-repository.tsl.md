@@ -57,8 +57,7 @@ It does not matter whether the token has expired. Only that token is changed. No
 
 - Creating, hashing and rotating tokens: the service (unit tests)
 - Two requests revoking the same token at the same moment: needs concurrent requests, which comes with the API tests
-- Dates after the year 2038 (the `TIMESTAMP` limit): refresh tokens live for days
-- A MySQL session whose time zone is not UTC. The app assumes UTC everywhere (the Go driver writes and reads times as UTC, and `GetValid` compares with `UTC_TIMESTAMP()`). It stays correct while every connection uses the same zone, but a token written by a UTC session and checked by a non-UTC session can be judged wrongly, and `created_at` values come back shifted by the zone's offset. The test container and your Docker database both run in UTC, so these tests cannot show it.
+- The MySQL session time zone: the app stores and compares everything in UTC (the Go driver writes and reads UTC, and `GetValid` compares with `UTC_TIMESTAMP()`), and `DSN()` sets every connection to UTC. Not tested here
 
 ---
 

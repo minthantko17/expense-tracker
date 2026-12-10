@@ -28,6 +28,9 @@ func assertSameTransaction(t *testing.T, got, want entities.Transaction) {
 	if got.ID != want.ID || got.Title != want.Title || got.Amount != want.Amount || got.Type != want.Type || got.Note != want.Note {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
+	if got.Category != want.Category {
+		t.Errorf("Category = %+v, want %+v", got.Category, want.Category)
+	}
 	if !got.CreatedAt.Equal(want.CreatedAt) {
 		t.Errorf("CreatedAt = %v, want %v", got.CreatedAt, want.CreatedAt)
 	}
@@ -49,12 +52,12 @@ func badIDCases(otherRowID, lastID int64) []badIDCase {
 	}
 }
 
-// TestAPI Create: 5 frames
+// TestAPI Create: 9 frames
 
 func TestAPI_CreateTransaction_Valid(t *testing.T) { // C1
 	resetTables(t)
 	callerID, token, _ := seedCallerAndOther(t)
-	in := entities.Input{Title: "Salary", Amount: 1234, Type: entities.Income, Note: "december"}
+	in := entities.Input{Title: "Salary", Amount: 1234, Type: entities.Income, Note: "december", CategoryID: otherIncomeID}
 
 	rec := do(t, testHandler, http.MethodPost, "/transactions", token, in)
 
@@ -65,8 +68,49 @@ func TestAPI_CreateTransaction_Valid(t *testing.T) { // C1
 	if got.ID <= 0 || got.Title != in.Title || got.Amount != in.Amount || got.Type != in.Type || got.Note != in.Note {
 		t.Errorf("got %+v, want an id and the fields of %+v", got, in)
 	}
+	if want := (entities.CategoryRef{ID: otherIncomeID, Name: "Other", IsArchived: false}); got.Category != want {
+		t.Errorf("Category = %+v, want %+v", got.Category, want)
+	}
 	if n := countTransactions(t, callerID); n != 1 {
 		t.Errorf("the caller has %d transactions, want 1 (the owner is the caller)", n)
+	}
+}
+
+// G1 to G4: the category_id is refused (the rest of the body is valid)
+func TestAPI_CreateTransaction_CategoryRefused(t *testing.T) {
+	cases := []struct {
+		name     string
+		txType   entities.Type
+		category func(t *testing.T, callerID, otherID int64) int64 // the category_id to send
+		status   int
+		message  string
+	}{
+		{"G1_Missing", entities.Expense, func(t *testing.T, callerID, otherID int64) int64 { return 0 },
+			http.StatusBadRequest, "category_id is required"},
+		{"G2_AnotherUsersCategory", entities.Expense, func(t *testing.T, callerID, otherID int64) int64 {
+			return seedCategory(t, otherID, entities.Expense, "Theirs", false)
+		}, http.StatusNotFound, "category not found"},
+		{"G3_OtherType", entities.Income, func(t *testing.T, callerID, otherID int64) int64 { return otherExpenseID },
+			http.StatusBadRequest, "category type must match transaction type"},
+		{"G4_Archived", entities.Expense, func(t *testing.T, callerID, otherID int64) int64 {
+			return seedCategory(t, callerID, entities.Expense, "Old", true)
+		}, http.StatusConflict, "category is archived"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			resetTables(t)
+			callerID, token, otherID := seedCallerAndOther(t)
+			in := sampleTransactionInput()
+			in.Type = c.txType
+			in.CategoryID = c.category(t, callerID, otherID)
+
+			rec := do(t, testHandler, http.MethodPost, "/transactions", token, in)
+
+			assertError(t, rec, c.status, c.message)
+			if n := countTransactions(t, 0); n != 0 {
+				t.Errorf("transactions table has %d rows, want 0", n)
+			}
+		})
 	}
 }
 
@@ -96,7 +140,7 @@ func TestAPI_CreateTransaction_Refused(t *testing.T) {
 	}
 }
 
-// TestAPI List: 4 frames
+// TestAPI List: 6 frames
 
 func TestAPI_ListTransactions_Empty(t *testing.T) { // L1
 	resetTables(t)
@@ -141,6 +185,35 @@ func TestAPI_ListTransactions(t *testing.T) { // L2 x Y1, Y2
 	}
 }
 
+func TestAPI_ListTransactions_CategoryFilter(t *testing.T) { // L2 x X2
+	resetTables(t)
+	callerID, token, otherID := seedCallerAndOther(t)
+	gym := seedCategory(t, callerID, entities.Expense, "Gym", false)
+	inGym := sampleTransactionInput()
+	inGym.CategoryID = gym
+	gymRow := seedTransaction(t, callerID, inGym, hoursAgo(2))
+	seedTransaction(t, callerID, sampleTransactionInput(), hoursAgo(1)) // "Other": must not appear
+	seedTransaction(t, otherID, sampleTransactionInput(), hoursAgo(1))
+
+	rec := do(t, testHandler, http.MethodGet, "/transactions?category_id="+strconv.FormatInt(gym, 10), token, nil)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if got := ids(decode[[]entities.Transaction](t, rec)); !slices.Equal(got, []int64{gymRow}) {
+		t.Errorf("ids = %v, want %v", got, []int64{gymRow})
+	}
+}
+
+func TestAPI_ListTransactions_BadCategoryID(t *testing.T) { // X3
+	resetTables(t)
+	_, token, _ := seedCallerAndOther(t)
+
+	rec := do(t, testHandler, http.MethodGet, "/transactions?category_id=abc", token, nil)
+
+	assertError(t, rec, http.StatusBadRequest, "invalid category_id")
+}
+
 func TestAPI_ListTransactions_UnknownType(t *testing.T) { // Y3
 	resetTables(t)
 	_, token, _ := seedCallerAndOther(t)
@@ -181,13 +254,13 @@ func TestAPI_GetTransaction_Refused(t *testing.T) {
 	}
 }
 
-// TestAPI Update: 5 frames
+// TestAPI Update: 6 frames
 
 func TestAPI_UpdateTransaction_Valid(t *testing.T) { // J1 x K1
 	resetTables(t)
 	callerID, token, _ := seedCallerAndOther(t)
 	id := seedTransaction(t, callerID, sampleTransactionInput(), hoursAgo(2))
-	in := entities.Input{Title: "Salary", Amount: 999, Type: entities.Income, Note: "changed"}
+	in := entities.Input{Title: "Salary", Amount: 999, Type: entities.Income, Note: "changed", CategoryID: otherIncomeID}
 
 	rec := do(t, testHandler, http.MethodPut, idPath(id), token, in)
 
@@ -199,6 +272,29 @@ func TestAPI_UpdateTransaction_Valid(t *testing.T) { // J1 x K1
 		t.Errorf("response %+v, want id %d with the fields of %+v", got, id, in)
 	}
 	assertSameTransaction(t, got, storedTransaction(t, id)) // the table has the same values
+}
+
+func TestAPI_UpdateTransaction_KeepsArchivedCategory(t *testing.T) { // J1 x K3
+	resetTables(t)
+	callerID, token, _ := seedCallerAndOther(t)
+	old := seedCategory(t, callerID, entities.Expense, "Old", true) // already archived
+	in := sampleTransactionInput()
+	in.CategoryID = old
+	id := seedTransaction(t, callerID, in, hoursAgo(1))
+	in.Title = "Fixed title"
+
+	rec := do(t, testHandler, http.MethodPut, idPath(id), token, in)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	got := decode[entities.Transaction](t, rec)
+	if got.Title != "Fixed title" {
+		t.Errorf("Title = %q, want %q", got.Title, "Fixed title")
+	}
+	if want := (entities.CategoryRef{ID: old, Name: "Old", IsArchived: true}); got.Category != want {
+		t.Errorf("Category = %+v, want %+v", got.Category, want)
+	}
 }
 
 func TestAPI_UpdateTransaction_AmountZero(t *testing.T) { // J1 x K2
