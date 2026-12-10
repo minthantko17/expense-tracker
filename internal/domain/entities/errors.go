@@ -11,6 +11,9 @@ var (
 	ErrCategoryNotFound   = errors.New("category not found")
 	ErrCategoryNameTaken  = errors.New("category name already in use")
 	ErrCategoryInUse      = errors.New("category is used by transactions")
+	ErrSystemCategory     = errors.New("system category cannot be modified")
+	ErrCategoryArchived   = errors.New("category is archived")
+	ErrCategoryLimit      = errors.New("category limit reached")
 )
 
 // ValidationError is returned when the client sent bad data (HTTP 400)
