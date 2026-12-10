@@ -20,9 +20,10 @@ TSL = Test Specification Language (Category-Partition method). For each method:
 
 A **test frame** = one choice from each category (after the rules above). Each frame becomes one test case.
 
-Every frame also checks the same two things (the "oracle"), so they are not repeated below:
+Every frame also checks the same things (the "oracle"), so they are not repeated below:
 - the repository received the same `userID` (and `id`) that the caller gave
 - the repository was called **only if** the input was valid
+- when the category lookup is called, it received the same `userID` and the `category_id` of the input
 
 ---
 
@@ -42,28 +43,44 @@ Cleans up and checks one transaction's input. Checks run in the order below. The
 6. If `note` is longer than 255 characters: error `note must be at most 255 characters`. (`note` may be empty.)
 7. Otherwise: return the cleaned input (trimmed title and note).
 
-All errors above are `*entities.ValidationError`.
+All errors above are `*entities.ValidationError`. `validate` does **not** look at `category_id`: that is `checkCategory`'s job.
+
+### checkCategory(userID, input, currentCategoryID): shared by Create and Update
+
+Decides whether the category in the input may be used. `currentCategoryID` is the category the transaction already has (0 for a new transaction). Checks run in the order below, the **first** problem found is returned.
+
+1. If `category_id` is 0 or less: error `category_id is required` (`ValidationError`). The category lookup is not called.
+2. Look the category up for `userID`. If the lookup fails, return its error unchanged (for example `ErrCategoryNotFound`, which is also what another user's category looks like).
+3. If the category's type is not the input's `type`: error `category type must match transaction type` (`ValidationError`).
+4. If the category is archived **and** its id is not `currentCategoryID`: error `ErrCategoryArchived`. (Keeping the archived category a transaction already has is allowed. Switching to one is not.)
+5. Otherwise: no error.
+
+The type rule (3) comes before the archived rule (4).
 
 ### Create(userID, input)
 
-1. Run `validate`. If it fails, return its error. The repository is not called.
-2. Otherwise save the **cleaned** input for `userID` through the repository and return the saved transaction.
-3. If the repository fails, return its error unchanged (and an empty transaction).
+1. Run `validate`. If it fails, return its error. Nothing else is called.
+2. Run `checkCategory` with `currentCategoryID` 0. If it fails, return its error. The repository is not called.
+3. Otherwise save the **cleaned** input (including `category_id`) for `userID` through the repository and return the saved transaction.
+4. If the repository fails, return its error unchanged (and an empty transaction).
 
 ### Update(userID, id, input)
 
-1. Run `validate`. If it fails, return its error. The repository is not called.
-2. Otherwise update transaction `id` of `userID` with the **cleaned** input and return the updated transaction.
-3. If the repository says not found (`ErrNotFound`) or fails in any other way, return that error unchanged (and an empty transaction).
-4. The service does **not** check `id` itself. Whether it exists and belongs to the user is the repository's job.
+1. Run `validate`. If it fails, return its error. Nothing else is called.
+2. Load the current transaction `id` of `userID` from the repository. If that fails (`ErrNotFound` or anything else), return the error unchanged. The category is not checked and nothing is updated.
+3. Run `checkCategory` with the current transaction's category id. If it fails, return its error. Nothing is updated.
+4. Otherwise update transaction `id` of `userID` with the **cleaned** input and return the updated transaction.
+5. If the update fails (`ErrNotFound` or any other error), return that error unchanged (and an empty transaction).
+6. The service does **not** decide itself whether `id` belongs to the user. That is the repository's job.
 
 ### List(userID, filter)
 
-1. If `filter.Type` is empty: no filter, return all of the user's transactions.
+1. If `filter.Type` is empty: no type filter, return all of the user's transactions.
 2. If `filter.Type` is `income` or `expense`: return only that type.
 3. If `filter.Type` is anything else: error `type must be 'income' or 'expense'`. The repository is not called.
-4. Return the repository's list as it is (same items, same order). An empty list is not an error.
-5. If the repository fails, return its error unchanged.
+4. `filter.CategoryID` is passed to the repository unchanged. The service does not check it (the gateway rejects ids that are not positive, and an unknown id simply matches nothing).
+5. Return the repository's list as it is (same items, same order). An empty list is not an error.
+6. If the repository fails, return its error unchanged.
 
 ### GetByID(userID, id)
 
@@ -84,7 +101,8 @@ All errors above are `*entities.ValidationError`.
 ### Not this service's job (do not test here)
 
 - "Another user's row is not found": the repository's `WHERE user_id=?` (integration test).
-- Turning errors into HTTP status codes: the gateway's `writeError` (handler test).
+- "Another user's category looks like not found": the category repository's visibility rule (integration test).
+- Turning errors into HTTP status codes (for example `ErrCategoryArchived` -> 409): the gateway's `writeError` (handler test).
 - Reading `userID` from the token: the auth middleware.
 
 ---
@@ -153,10 +171,16 @@ Without `[single]` and `[error]` the full product would be 8 x 5 x 5 x 5 = 1000 
 ```
 Parameter: Input
   Category: Input state
-    I1  valid                                 (use a Validate frame, e.g. T4/A4/Y1/N2)
+    I1  valid                                 (use a Validate frame, e.g. T4/A4/Y1/N2, with a category_id)
     I2  valid, with spaces around title/note  [single]  (repository must get the trimmed values)
-    I3  invalid, e.g. amount 0                [error]   -> ValidationError, repository not called
+    I3  invalid, e.g. amount 0                [error]   -> ValidationError, category lookup and repository not called
         (all the detailed invalid cases are covered in 2.1)
+
+Environment: Category check
+  Category: Category result
+    K1  category can be used
+    K2  category is rejected, e.g. ErrCategoryNotFound   [error]   -> same error returned, empty Transaction, repository not called
+        (all the detailed category cases are covered in 2.8)
 
 Environment: Repository
   Category: Repository result
@@ -164,13 +188,16 @@ Environment: Repository
     R2  fails with an error, e.g. errBoom     [error]   -> same error returned, empty Transaction
 ```
 
+Extra checks: the repository receives the input **with** its `category_id`, and the category lookup receives that same `category_id` and the user's id.
+
 | Frames | Count |
 |---|---|
-| I1 x R1 | 1 |
+| I1 x K1 x R1 | 1 |
 | I2 `[single]` | 1 |
 | I3 `[error]` | 1 |
+| K2 `[error]` | 1 |
 | R2 `[error]` | 1 |
-| **Total** | **4** |
+| **Total** | **5** |
 
 ### 2.3 Update
 
@@ -179,23 +206,39 @@ Parameter: Input
   Category: Input state
     I1  valid
     I2  valid, with spaces around title/note  [single]
-    I3  invalid, e.g. amount 0                [error]   -> ValidationError, repository not called
+    I3  invalid, e.g. amount 0                [error]   -> ValidationError, nothing else called
 
-Environment: Repository
-  Category: Repository result
-    R1  updates the row (returns it)
-    R2  not found (entities.ErrNotFound)      [error]   -> errors.Is(err, ErrNotFound), empty Transaction
-    R3  other error, e.g. errBoom             [error]   -> same error returned, empty Transaction
+Environment: Repository, loading the current transaction
+  Category: Load result
+    G1  finds it (it has a category)
+    G2  fails, e.g. not found (ErrNotFound)   [error]   -> same error returned, empty Transaction, category not checked, nothing updated
+        (any other load error takes the same path: it is returned unchanged)
+
+Environment: Category check
+  Category: Category result
+    K1  category can be used
+    K2  category is rejected, e.g. ErrCategoryArchived   [error]   -> same error returned, empty Transaction, nothing updated
+        (all the detailed category cases are covered in 2.8)
+
+Environment: Repository, saving the update
+  Category: Update result
+    U1  updates the row (returns it)
+    U2  not found (entities.ErrNotFound)      [error]   -> errors.Is(err, ErrNotFound), empty Transaction
+    U3  other error, e.g. errBoom             [error]   -> same error returned, empty Transaction
 ```
+
+Extra checks: `checkCategory` receives the **current** transaction's category id (frame I1: the current category is 5 and the input also uses 5, so an archived 5 would still be accepted. That rule itself is tested in 2.8).
 
 | Frames | Count |
 |---|---|
-| I1 x R1 | 1 |
+| I1 x G1 x K1 x U1 | 1 |
 | I2 `[single]` | 1 |
 | I3 `[error]` | 1 |
-| R2 `[error]` | 1 |
-| R3 `[error]` | 1 |
-| **Total** | **5** |
+| G2 `[error]` | 1 |
+| K2 `[error]` | 1 |
+| U2 `[error]` | 1 |
+| U3 `[error]` | 1 |
+| **Total** | **7** |
 
 ### 2.4 List
 
@@ -207,6 +250,7 @@ Parameter: Filter
     F3  expense                               [property validFilter]
     F4  unknown, e.g. "transfer"              [error]   -> ValidationError, repository not called
     F5  wrong case, "Income"                  [error]   -> same
+    F6  no type, but a category id (e.g. 5)   [single]  (the repository must receive category id 5)
 
 Environment: Repository
   Category: Repository result
@@ -218,12 +262,13 @@ Environment: Repository
 | Frames | Count |
 |---|---|
 | {F1, F2, F3} x R1 | 3 |
+| F6 `[single]` | 1 |
 | R2 `[single]` | 1 |
 | R3 `[error]` | 1 |
 | F4, F5 `[error]` | 2 |
-| **Total** | **7** |
+| **Total** | **8** |
 
-The oracle also checks that the repository received the same filter type that was given.
+The oracle also checks that the repository received the same filter (type and category id) that was given.
 
 ### 2.5 GetByID
 
@@ -282,6 +327,52 @@ Environment: Repository
 
 (R1 and B1 are combined into every normal frame. E2 and E3 are not combined with I1 because of `[if incomePositive]`.)
 
+### 2.8 checkCategory (the detailed one: all category rules are tested here)
+
+```
+Parameter: Input
+  Category: category_id
+    C1  0 or less (tested with 0)             [error]  -> "category_id is required", lookup not called
+    C2  a positive id, e.g. 3                 [property hasId]
+
+  Category: Transaction type
+    Y1  expense                               [if hasId]
+    Y2  income                                [if hasId]
+
+Parameter: currentCategoryID
+  Category: Current category of the transaction
+    P1  0 (a new transaction)                 [if hasId]
+    P2  another category, e.g. 9              [if hasId]
+    P3  the same category as the input (3)    [if hasId]
+
+Environment: Category lookup
+  Category: Lookup result
+    K1  finds an active category of type expense
+    K2  fails, e.g. not found (ErrCategoryNotFound)   [error]   -> same error returned
+        (any other lookup error takes the same path: it is returned unchanged)
+    K3  finds an archived category of type expense
+```
+
+Rules for the frames:
+- The normal frame is C2 x Y1 x P1 x K1: no error.
+- Type mismatch: Y2 with an expense category (K1), error `category type must match transaction type`.
+- Archived and not the current one: K3 x P2 gives `ErrCategoryArchived`. (A new transaction, P1, takes the same path, so it is not tested separately.)
+- `[single]`: keeping the archived category (K3 x P3) is allowed.
+
+| Frames | Count |
+|---|---|
+| C1 `[error]` | 1 |
+| C2 x Y1 x P1 x K1 (normal) | 1 |
+| K2 `[error]` | 1 |
+| Y2 x K1 `[error]` (type mismatch) | 1 |
+| K3 x P2 `[error]` (archived, switching to it) | 1 |
+| K3 x P3 `[single]` (archived, keeping it: allowed) | 1 |
+| **Total** | **6** |
+
+Oracle for C1: the category lookup is **not** called. For every other frame it is called once.
+
+Not tested on purpose (same code path as a frame above): negative ids, other lookup errors, archived category on a new transaction, switching to another active category, and the order of the type and archived rules.
+
 ---
 
 ## 3. Frame count
@@ -289,10 +380,11 @@ Environment: Repository
 | Method | Frames |
 |---|---|
 | validate | 24 |
-| Create | 4 |
-| Update | 5 |
-| List | 7 |
+| checkCategory | 6 |
+| Create | 5 |
+| Update | 7 |
+| List | 8 |
 | GetByID | 3 |
 | Delete | 3 |
 | Summary | 8 |
-| **Total** | **54** |
+| **Total** | **64** |

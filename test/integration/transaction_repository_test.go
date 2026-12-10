@@ -22,19 +22,22 @@ func ids(txs []entities.Transaction) []int64 {
 	return out
 }
 
-// TestTransactionRepo Create: 9 frames
+// TestTransactionRepo Create: 10 frames
 
 func TestTransactionRepo_Create_SavesIncome(t *testing.T) { // U1 x T1 x A2 x L1 x N1
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
 	other := seedUser(t, "other@example.com")
 	repo := repositories.NewTransactionRepository(testDB)
-	in := entities.Input{Title: "Salary", Amount: 1234, Type: entities.Income, Note: "december"}
+	in := entities.Input{Title: "Salary", Amount: 1234, Type: entities.Income, Note: "december", CategoryID: otherIncomeID}
 
 	got, err := repo.Create(context.Background(), me, in)
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := (entities.CategoryRef{ID: otherIncomeID, Name: "Other", IsArchived: false}); got.Category != want {
+		t.Errorf("Category = %+v, want %+v", got.Category, want)
 	}
 	if got.ID <= 0 {
 		t.Errorf("ID = %d, want greater than 0", got.ID)
@@ -158,6 +161,15 @@ func TestTransactionRepo_Create_UnknownUser(t *testing.T) { // U2
 	assertCreateRefused(t, lastID+1000, sampleTransactionInput()) // nobody has this id
 }
 
+func TestTransactionRepo_Create_UnknownCategory(t *testing.T) { // K2
+	resetTables(t)
+	me := seedUser(t, "me@example.com")
+	in := sampleTransactionInput()
+	in.CategoryID = otherExpenseID + 100000 // no category has this id
+
+	assertCreateRefused(t, me, in)
+}
+
 // Checks that Create returns an error, an empty transaction, and saved nothing.
 func assertCreateRefused(t *testing.T, userID int64, in entities.Input) {
 	t.Helper()
@@ -176,7 +188,7 @@ func assertCreateRefused(t *testing.T, userID int64, in entities.Input) {
 	}
 }
 
-// TestTransactionRepo GetByID: 4 frames
+// TestTransactionRepo GetByID: 5 frames
 
 func TestTransactionRepo_GetByID_OnlyMyRowExists(t *testing.T) { // G1 x O1
 	resetTables(t)
@@ -220,6 +232,25 @@ func TestTransactionRepo_GetByID_ReturnsTheRightRow(t *testing.T) { // G1 x O2
 	}
 }
 
+func TestTransactionRepo_GetByID_ArchivedCategory(t *testing.T) { // G1 x A2
+	resetTables(t)
+	me := seedUser(t, "me@example.com")
+	gym := seedCategory(t, me, entities.Expense, "Gym", true) // archived
+	in := sampleTransactionInput()
+	in.CategoryID = gym
+	id := seedTransaction(t, me, in, hoursAgo(1))
+	repo := repositories.NewTransactionRepository(testDB)
+
+	got, err := repo.GetByID(context.Background(), me, id)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := (entities.CategoryRef{ID: gym, Name: "Gym", IsArchived: true}); got.Category != want {
+		t.Errorf("Category = %+v, want %+v", got.Category, want)
+	}
+}
+
 func TestTransactionRepo_GetByID_UnknownID(t *testing.T) { // G2
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
@@ -253,14 +284,13 @@ func TestTransactionRepo_GetByID_OtherUsersRow(t *testing.T) { // G3
 	}
 }
 
-// TestTransactionRepo List: 6 frames
+// TestTransactionRepo List: 7 frames
 
 // seeds my rows (inserted in a mixed order, so the id order and the time order differ) and the other user's rows.
 // Returns my ids: the income (3h ago), the older expense (2h ago) and the newer expense (1h ago).
 func seedListRows(t *testing.T, me, other int64) (income, oldExpense, newExpense int64) {
 	t.Helper()
-	inc, exp := sampleTransactionInput(), sampleTransactionInput()
-	inc.Type, exp.Type = entities.Income, entities.Expense
+	inc, exp := withType(sampleTransactionInput(), entities.Income), withType(sampleTransactionInput(), entities.Expense)
 
 	newExpense = seedTransaction(t, me, exp, hoursAgo(1))
 	income = seedTransaction(t, me, inc, hoursAgo(3))
@@ -343,6 +373,28 @@ func TestTransactionRepo_List_FilterExpense(t *testing.T) { // R2 x X2 x F3
 	}
 }
 
+func TestTransactionRepo_List_FilterCategory(t *testing.T) { // R2 x X2 x F5
+	resetTables(t)
+	me := seedUser(t, "me@example.com")
+	other := seedUser(t, "other@example.com")
+	gym := seedCategory(t, me, entities.Expense, "Gym", false)
+	inGym := sampleTransactionInput()
+	inGym.CategoryID = gym
+	gymRow := seedTransaction(t, me, inGym, hoursAgo(2))
+	seedTransaction(t, me, sampleTransactionInput(), hoursAgo(1)) // "Other": must not appear
+	seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
+	repo := repositories.NewTransactionRepository(testDB)
+
+	got, err := repo.List(context.Background(), me, entities.ListFilter{CategoryID: gym})
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !slices.Equal(ids(got), []int64{gymRow}) {
+		t.Errorf("ids = %v, want %v", ids(got), []int64{gymRow})
+	}
+}
+
 func TestTransactionRepo_List_SameSecondHigherIDFirst(t *testing.T) { // R3
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
@@ -394,12 +446,15 @@ func TestTransactionRepo_Update_ChangesMyRow(t *testing.T) { // W1 x V1
 	untouchedID := seedTransaction(t, me, sampleTransactionInput(), hoursAgo(1))
 	untouchedBefore := storedTransaction(t, untouchedID)
 	repo := repositories.NewTransactionRepository(testDB)
-	in := entities.Input{Title: "Salary", Amount: 999, Type: entities.Income, Note: "changed"}
+	in := entities.Input{Title: "Salary", Amount: 999, Type: entities.Income, Note: "changed", CategoryID: otherIncomeID}
 
 	got, err := repo.Update(context.Background(), me, id, in)
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.Category.ID != otherIncomeID {
+		t.Errorf("Category ID = %d, want the new category %d", got.Category.ID, otherIncomeID)
 	}
 	if got.ID != id {
 		t.Errorf("ID = %d, want %d", got.ID, id)
@@ -484,7 +539,7 @@ func TestTransactionRepo_Update_OtherUsersRow(t *testing.T) { // W3
 	othersID := seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
 	before := storedTransaction(t, othersID)
 	repo := repositories.NewTransactionRepository(testDB)
-	in := entities.Input{Title: "Hijacked", Amount: 1, Type: entities.Income, Note: "mine now"}
+	in := entities.Input{Title: "Hijacked", Amount: 1, Type: entities.Income, Note: "mine now", CategoryID: otherIncomeID}
 
 	got, err := repo.Update(context.Background(), me, othersID, in)
 
@@ -561,8 +616,8 @@ func TestTransactionRepo_Delete_OtherUsersRow(t *testing.T) { // D3
 // seedAmount adds one row of the given type and amount for the user.
 func seedAmount(t *testing.T, userID int64, typ entities.Type, amount int64) {
 	t.Helper()
-	in := sampleTransactionInput()
-	in.Type, in.Amount = typ, amount
+	in := withType(sampleTransactionInput(), typ)
+	in.Amount = amount
 	seedTransaction(t, userID, in, hoursAgo(1))
 }
 

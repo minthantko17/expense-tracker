@@ -33,5 +33,12 @@ func (g *Gateway) Handler() http.Handler {
 	mux.Handle("PUT /transactions/{id}", protect(g.updateTransaction))
 	mux.Handle("DELETE /transactions/{id}", protect(g.deleteTransaction))
 
+	// categories
+	mux.Handle("GET /categories", protect(g.listCategories))
+	mux.Handle("POST /categories", protect(g.createCategory))
+	mux.Handle("PATCH /categories/{id}", protect(g.renameCategory))
+	mux.Handle("DELETE /categories/{id}", protect(g.deleteCategory))
+	mux.Handle("POST /categories/{id}/restore", protect(g.restoreCategory))
+
 	return middlewares.Logger(mux)
 }

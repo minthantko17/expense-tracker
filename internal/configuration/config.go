@@ -45,7 +45,7 @@ func (c Config) DSN() string {
 		c.DBPort,
 		c.DBName,
 	)
-	// NOTE: DSN format is changed here, make sure to update the test setup (in test/integration/main_test.go) to maintain same parseTime and UTC session settings
+	// NOTE: if DSN format is changed here, make sure to update the test setup (in test/integration/main_test.go) to maintain same parseTime and UTC session settings
 }
 
 func getEnv(key, fallback string) string {
