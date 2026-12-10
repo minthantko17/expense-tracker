@@ -19,6 +19,7 @@ func NewHandler(db *sql.DB, cfg configuration.Config) http.Handler {
 	authSvc := services.NewAuthService(userRepo, refreshTokenRepo, cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
 
 	categoryRepo := repositories.NewCategoryRepository(db)
+	categorySvc := services.NewCategoryService(categoryRepo)
 
 	transactionRepo := repositories.NewTransactionRepository(db)
 	transactionSvc := services.NewTransactionService(transactionRepo, categoryRepo)
@@ -27,5 +28,6 @@ func NewHandler(db *sql.DB, cfg configuration.Config) http.Handler {
 		db,
 		authSvc,
 		transactionSvc,
+		categorySvc,
 	).Handler()
 }

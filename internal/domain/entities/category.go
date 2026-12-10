@@ -22,3 +22,14 @@ const (
 	CategoryDeleted  DeleteResult = "deleted"
 	CategoryArchived DeleteResult = "archived"
 )
+
+// Request body for creating category
+type CategoryInput struct {
+	Type Type   `json:"type"`
+	Name string `json:"name"`
+}
+
+// Request body to update category
+type CategoryUpdateInput struct {
+	Name string `json:"name"`
+}

@@ -32,9 +32,20 @@ func (g *Gateway) listTransactions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// filters
+	q := r.URL.Query()
 	filter := entities.ListFilter{
-		Type: entities.Type(r.URL.Query().Get("type")), // like type casting
+		Type: entities.Type(q.Get("type")), // like type casting
 	}
+	if v := q.Get("category_id"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			httpx.Error(w, http.StatusBadRequest, "invalid category_id")
+			return
+		}
+		filter.CategoryID = id
+	}
+
 	items, err := g.transactionService.List(r.Context(), userID, filter)
 	if err != nil {
 		writeError(w, err)
