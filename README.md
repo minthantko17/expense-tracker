@@ -176,7 +176,7 @@ make test-integration   # integration tests (needs Docker running)
 
 #### Test Cases Definition 
 - Applied TSL (Test Specification Language) written with the Category-Partition method (categories,choices and the `[error]`, `[single]`, `[if]` constraints). 
-- A test name carries its case ID, for example `TestValidate/T6_title_256_characters` or `TestAPI_Guard_BadHeaders/T7_OtherSecret`.
+- A test name carries its case ID, for example `TestValidate/N4_note_256_characters` or `TestAPI_Guard_BadHeaders/T7_OtherSecret`.
 - TSL files are stored under `test-spec/` with subdirectories for `unit/` and `integration/`.
 
 

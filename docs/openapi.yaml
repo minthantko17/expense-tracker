@@ -540,14 +540,9 @@ components:
 
     TransactionInput:
       type: object
-      required: [title, amount, type, category_id]
+      required: [amount, type, category_id]
       additionalProperties: false
       properties:
-        title:
-          type: string
-          minLength: 1
-          maxLength: 255
-          example: Lunch
         amount:
           type: integer
           format: int64
@@ -574,9 +569,6 @@ components:
           type: integer
           format: int64
           example: 1
-        title:
-          type: string
-          example: Lunch
         amount:
           type: integer
           format: int64
@@ -701,7 +693,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
           example:
-            error: title is required
+            error: amount must be greater than 0
     NotFound:
       description: Transaction not found
       content:
