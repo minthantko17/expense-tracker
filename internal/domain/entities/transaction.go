@@ -15,7 +15,6 @@ func (t Type) IsValid() bool {
 
 type Transaction struct {
 	ID        int64       `json:"id"`
-	Title     string      `json:"title"`
 	Amount    int64       `json:"amount"`
 	Type      Type        `json:"type"`
 	Note      string      `json:"note"`
@@ -24,7 +23,6 @@ type Transaction struct {
 }
 
 type Input struct {
-	Title      string `json:"title"`
 	Amount     int64  `json:"amount"`
 	Type       Type   `json:"type"`
 	Note       string `json:"note"`

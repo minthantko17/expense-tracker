@@ -88,14 +88,9 @@ func (s *TransactionService) Summary(ctx context.Context, userID int64) (entitie
 
 // validateinput
 func validate(in entities.Input) (entities.Input, error) {
-	in.Title = strings.TrimSpace(in.Title)
 	in.Note = strings.TrimSpace(in.Note)
 
 	switch {
-	case in.Title == "":
-		return in, &entities.ValidationError{Message: "title is required"}
-	case utf8.RuneCountInString(in.Title) > 255: // utf8.RuneCountInString counts characters, len() counts bytes
-		return in, &entities.ValidationError{Message: "title must be at most 255 characters"}
 	case in.Amount <= 0:
 		return in, &entities.ValidationError{Message: "amount must be greater than 0"}
 	case !in.Type.IsValid():

@@ -16,7 +16,7 @@ func NewTransactionRepository(db *sql.DB) *TransactionRepository {
 }
 
 const transactionSelect = `
-	SELECT t.id, t.title, t.amount, t.type, t.note, t.created_at,
+	SELECT t.id, t.amount, t.type, t.note, t.created_at,
     c.id, c.name, c.archived_at IS NOT NULL
 	FROM transactions t
 	JOIN categories c ON c.id = t.category_id` // c.archived_at IS NOT NULL is computed by MySQL as 0 or 1
@@ -24,7 +24,7 @@ const transactionSelect = `
 func scanTransaction(s scanner) (entities.Transaction, error) {
 	var t entities.Transaction
 	err := s.Scan(
-		&t.ID, &t.Title, &t.Amount, &t.Type, &t.Note, &t.CreatedAt,
+		&t.ID, &t.Amount, &t.Type, &t.Note, &t.CreatedAt,
 		&t.Category.ID, &t.Category.Name, &t.Category.IsArchived,
 	)
 	return t, err
@@ -33,8 +33,8 @@ func scanTransaction(s scanner) (entities.Transaction, error) {
 func (r *TransactionRepository) Create(ctx context.Context, userID int64, in entities.Input) (entities.Transaction, error) {
 	res, err := r.db.ExecContext(
 		ctx,
-		`INSERT INTO transactions (user_id, category_id, title, amount, type, note) VALUES (?, ?, ?, ?, ?, ?)`,
-		userID, in.CategoryID, in.Title, in.Amount, in.Type, in.Note,
+		`INSERT INTO transactions (user_id, category_id, amount, type, note) VALUES (?, ?, ?, ?, ?)`,
+		userID, in.CategoryID, in.Amount, in.Type, in.Note,
 	)
 	if err != nil {
 		return entities.Transaction{}, err
@@ -102,8 +102,8 @@ func (r *TransactionRepository) Update(ctx context.Context, userID int64, id int
 	_, err := r.db.ExecContext(
 		ctx,
 		`UPDATE transactions 
-		SET category_id = ?, title = ?, amount = ?, type = ?, note = ? WHERE id = ? AND user_id = ?`,
-		in.CategoryID, in.Title, in.Amount, in.Type, in.Note, id, userID,
+		SET category_id = ?, amount = ?, type = ?, note = ? WHERE id = ? AND user_id = ?`,
+		in.CategoryID, in.Amount, in.Type, in.Note, id, userID,
 	)
 	if err != nil {
 		return entities.Transaction{}, err
