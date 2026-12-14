@@ -113,18 +113,19 @@ func main() {
 				log.Fatalf("Category %q not found for %s: %v", t.category, u.email, err)
 			}
 
+			day := time.Now().UTC().AddDate(0, 0, -t.daysAgo) // the day the transaction belongs to
+
 			created, err := transactionSvc.Create(ctx, user.ID, entities.Input{
-				Amount: t.amount, Type: t.typ, Note: t.note,
+				Amount: t.amount, Type: t.typ, Date: day.Format(entities.DateLayout), Note: t.note,
 				CategoryID: category.ID,
 			})
 			if err != nil {
 				log.Fatalf("Failed to create a %q transaction for %s: %v", t.category, u.email, err)
 			}
 
-			// the service sets created_at to now, so move it back to make the lists look real
-			createdAt := time.Now().UTC().AddDate(0, 0, -t.daysAgo)
-			if _, err := db.ExecContext(ctx, `UPDATE transactions SET created_at = ? WHERE id = ?`, createdAt, created.ID); err != nil {
-				log.Fatalf("Failed to set the date of a %q transaction: %v", t.category, err)
+			// the service sets created_at to now, so move it back to the same day to make the lists look real
+			if _, err := db.ExecContext(ctx, `UPDATE transactions SET created_at = ? WHERE id = ?`, day, created.ID); err != nil {
+				log.Fatalf("Failed to set the recording time of a %q transaction: %v", t.category, err)
 			}
 			count++
 		}

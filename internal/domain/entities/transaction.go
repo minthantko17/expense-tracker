@@ -2,6 +2,8 @@ package entities
 
 import "time"
 
+const DateLayout = "2006-01-02" // Can't change this date. This is Go's reference date for parsing and formatting dates. //YYYY-MM-DD
+
 type Type string
 
 const (
@@ -17,6 +19,7 @@ type Transaction struct {
 	ID        int64       `json:"id"`
 	Amount    int64       `json:"amount"`
 	Type      Type        `json:"type"`
+	Date      string      `json:"date"`
 	Note      string      `json:"note"`
 	Category  CategoryRef `json:"category"`
 	CreatedAt time.Time   `json:"created_at"`
@@ -25,6 +28,7 @@ type Transaction struct {
 type Input struct {
 	Amount     int64  `json:"amount"`
 	Type       Type   `json:"type"`
+	Date       string `json:"date"`
 	Note       string `json:"note"`
 	CategoryID int64  `json:"category_id"`
 }

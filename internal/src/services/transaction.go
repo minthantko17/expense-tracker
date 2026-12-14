@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"expense-tracker/internal/domain/entities"
@@ -89,16 +90,28 @@ func (s *TransactionService) Summary(ctx context.Context, userID int64) (entitie
 // validateinput
 func validate(in entities.Input) (entities.Input, error) {
 	in.Note = strings.TrimSpace(in.Note)
+	in.Date = strings.TrimSpace(in.Date)
 
 	switch {
 	case in.Amount <= 0:
 		return in, &entities.ValidationError{Message: "amount must be greater than 0"}
 	case !in.Type.IsValid():
 		return in, &entities.ValidationError{Message: "type must be 'income' or 'expense'"}
+	case in.Date == "":
+		return in, &entities.ValidationError{Message: "date is required"}
+	case !validDate(in.Date):
+		return in, &entities.ValidationError{Message: "date must be a real day in the form YYYY-MM-DD"}
 	case utf8.RuneCountInString(in.Note) > 255:
 		return in, &entities.ValidationError{Message: "note must be at most 255 characters"}
 	}
 	return in, nil
+}
+
+// Check if imput string is a real calendar day written as YYYY-MM-DD.
+// checked using time.Parse
+func validDate(s string) bool {
+	_, err := time.Parse(entities.DateLayout, s)
+	return err == nil
 }
 
 // To make sure the category can be used for this transaction.

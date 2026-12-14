@@ -13,6 +13,8 @@ A small REST API for tracking income and expenses, built with Go (`net/http`) an
 
 Amounts are stored as integer **cents** (`1250` means `12.50`) to avoid rounding errors.
 
+Every transaction has a `date`: the calendar day it belongs to (`YYYY-MM-DD`), chosen by the client. It has no time and no time zone, so the client sends the user's own local day. `created_at` is only the moment the row was recorded (UTC). The list is ordered by `date`, newest first.
+
 ## Requirements
 
 - Go 1.22 or newer
