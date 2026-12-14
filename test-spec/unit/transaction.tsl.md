@@ -35,13 +35,11 @@ Plain rules. "Error" means a returned error value.
 
 Cleans up and checks one transaction's input. Checks run in the order below. The **first** problem found is returned, the rest are ignored.
 
-1. Remove spaces at the start and end of `title` and `note`.
-2. If `title` is empty (or only spaces): error `title is required`.
-3. If `title` is longer than 255 **characters**: error `title must be at most 255 characters`. (Characters, not bytes: `あ` counts as 1.)
-4. If `amount` is 0 or less: error `amount must be greater than 0`. (Amount is in cents.)
-5. If `type` is not exactly `income` or `expense`: error `type must be 'income' or 'expense'`. (`Income` is not accepted.)
-6. If `note` is longer than 255 characters: error `note must be at most 255 characters`. (`note` may be empty.)
-7. Otherwise: return the cleaned input (trimmed title and note).
+1. Remove spaces at the start and end of `note`.
+2. If `amount` is 0 or less: error `amount must be greater than 0`. (Amount is in cents.)
+3. If `type` is not exactly `income` or `expense`: error `type must be 'income' or 'expense'`. (`Income` is not accepted.)
+4. If `note` is longer than 255 characters: error `note must be at most 255 characters`. (`note` may be empty.)
+5. Otherwise: return the cleaned input (trimmed note).
 
 All errors above are `*entities.ValidationError`. `validate` does **not** look at `category_id`: that is `checkCategory`'s job.
 
@@ -112,17 +110,6 @@ The type rule (3) comes before the archived rule (4).
 ### 2.1 validate (the detailed one: all input rules are tested here)
 
 ```
-Parameter: Title
-  Category: Title length (after removing end spaces)
-    T1  empty string                          [error]  -> "title is required"
-    T2  only spaces                           [error]  -> "title is required"
-    T3  1 character                           [single]
-    T4  typical, e.g. "Lunch"
-    T5  exactly 255 characters                [single]
-    T6  256 characters                        [error]  -> "title must be at most 255 characters"
-    T7  255 multi-byte chars (765 bytes), "あ" [single]  (must pass: counts characters, not bytes)
-    T8  typical, with spaces around           [single]  (output must be trimmed)
-
 Parameter: Amount
   Category: Amount value
     A1  negative, e.g. -1                     [error]  -> "amount must be greater than 0"
@@ -149,7 +136,6 @@ Parameter: Note
 
 Parameter: Several problems at once (checks the order of the rules)
   Category: Combination
-    X1  title empty + amount 0 + type unknown          [single][error]  -> "title is required"
     X2  amount 0 + type unknown + note 256 characters  [single][error]  -> "amount must be greater than 0"
     X3  type unknown + note 256 characters             [single][error]  -> "type must be 'income' or 'expense'"
 ```
@@ -158,21 +144,23 @@ Parameter: Several problems at once (checks the order of the rules)
 
 | Kind | Frames | Count |
 |---|---|---|
-| Normal: T4 x A4 x {Y1, Y2} x {N1, N2} | 4 combinations | 4 |
-| `[single]` | T3, T5, T7, T8, A3, A5, N3, N5 | 8 |
-| `[error]` (one each) | T1, T2, T6, A1, A2, Y3, Y4, Y5, N4 | 9 |
-| `[single][error]` | X1, X2, X3 | 3 |
-| **Total** | | **24** |
+| Normal: A4 x {Y1, Y2} x {N1, N2} | 4 combinations | 4 |
+| `[single]` | A3, A5, N3, N5 | 4 |
+| `[error]` (one each) | A1, A2, Y3, Y4, Y5, N4 | 6 |
+| `[single][error]` | X2, X3 | 2 |
+| **Total** | | **16** |
 
-Without `[single]` and `[error]` the full product would be 8 x 5 x 5 x 5 = 1000 frames.
+Without `[single]` and `[error]` the full product would be 5 x 5 x 5 = 125 frames.
+
+(The frame ids are not renumbered after the title was removed, so the ids of the tests stay the same. There is no `T` series and no `X1` any more.)
 
 ### 2.2 Create
 
 ```
 Parameter: Input
   Category: Input state
-    I1  valid                                 (use a Validate frame, e.g. T4/A4/Y1/N2, with a category_id)
-    I2  valid, with spaces around title/note  [single]  (repository must get the trimmed values)
+    I1  valid                                 (use a Validate frame, e.g. A4/Y1/N2, with a category_id)
+    I2  valid, with spaces around the note    [single]  (repository must get the trimmed note)
     I3  invalid, e.g. amount 0                [error]   -> ValidationError, category lookup and repository not called
         (all the detailed invalid cases are covered in 2.1)
 
@@ -205,7 +193,7 @@ Extra checks: the repository receives the input **with** its `category_id`, and 
 Parameter: Input
   Category: Input state
     I1  valid
-    I2  valid, with spaces around title/note  [single]
+    I2  valid, with spaces around the note    [single]
     I3  invalid, e.g. amount 0                [error]   -> ValidationError, nothing else called
 
 Environment: Repository, loading the current transaction
@@ -379,7 +367,7 @@ Not tested on purpose (same code path as a frame above): negative ids, other loo
 
 | Method | Frames |
 |---|---|
-| validate | 24 |
+| validate | 16 |
 | checkCategory | 6 |
 | Create | 5 |
 | Update | 7 |
@@ -387,4 +375,4 @@ Not tested on purpose (same code path as a frame above): negative ids, other loo
 | GetByID | 3 |
 | Delete | 3 |
 | Summary | 8 |
-| **Total** | **64** |
+| **Total** | **56** |

@@ -11,7 +11,7 @@ import (
 	"expense-tracker/internal/domain/entities"
 )
 
-// TestValidate covers TSL section 2.1 (test-spec/unit/transaction.tsl.md): 24 frames.
+// TestValidate covers TSL section 2.1 (test-spec/unit/transaction.tsl.md): 16 frames.
 func TestValidate(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -19,131 +19,91 @@ func TestValidate(t *testing.T) {
 		want    entities.Input // expected cleaned result (checked only when wantErr is "")
 		wantErr string         // expected error message ("" = no error expected)
 	}{
-		// --- [error]: 9 frames ---
-		{
-			name:    "T1 empty title",
-			in:      entities.Input{Title: "", Amount: 1250, Type: entities.Expense},
-			wantErr: "title is required",
-		},
-		{
-			name:    "T2 title with only spaces",
-			in:      entities.Input{Title: "   ", Amount: 1250, Type: entities.Expense},
-			wantErr: "title is required",
-		},
-		{
-			name:    "T6 title 256 characters",
-			in:      entities.Input{Title: strings.Repeat("a", 256), Amount: 1250, Type: entities.Expense},
-			wantErr: "title must be at most 255 characters",
-		},
+		// --- [error]: 6 frames ---
 		{
 			name:    "A1 negative amount",
-			in:      entities.Input{Title: "Lunch", Amount: -1250, Type: entities.Expense},
+			in:      entities.Input{Amount: -1250, Type: entities.Expense},
 			wantErr: "amount must be greater than 0",
 		},
 		{
 			name:    "A2 zero amount",
-			in:      entities.Input{Title: "Lunch", Amount: 0, Type: entities.Expense},
+			in:      entities.Input{Amount: 0, Type: entities.Expense},
 			wantErr: "amount must be greater than 0",
 		},
 		{
 			name:    "Y3 empty type",
-			in:      entities.Input{Title: "Lunch", Amount: 1250, Type: ""},
+			in:      entities.Input{Amount: 1250, Type: ""},
 			wantErr: "type must be 'income' or 'expense'",
 		},
 		{
 			name:    "Y4 unknown type",
-			in:      entities.Input{Title: "Lunch", Amount: 1250, Type: "transfer"},
+			in:      entities.Input{Amount: 1250, Type: "transfer"},
 			wantErr: "type must be 'income' or 'expense'",
 		},
 		{
 			name:    "Y5 wrong case type",
-			in:      entities.Input{Title: "Lunch", Amount: 1250, Type: "Income"},
+			in:      entities.Input{Amount: 1250, Type: "Income"},
 			wantErr: "type must be 'income' or 'expense'",
 		},
 		{
 			name:    "N4 note 256 characters",
-			in:      entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 256)},
+			in:      entities.Input{Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 256)},
 			wantErr: "note must be at most 255 characters",
 		},
 
 		// --- normal: 4 frames ---
 		{
 			name: "normal: income with note",
-			in:   entities.Input{Title: "Salary", Amount: 1250, Type: entities.Income, Note: "monthly"},
-			want: entities.Input{Title: "Salary", Amount: 1250, Type: entities.Income, Note: "monthly"},
+			in:   entities.Input{Amount: 1250, Type: entities.Income, Note: "monthly"},
+			want: entities.Input{Amount: 1250, Type: entities.Income, Note: "monthly"},
 		},
 		{
 			name: "normal: income without note",
-			in:   entities.Input{Title: "Salary", Amount: 1250, Type: entities.Income},
-			want: entities.Input{Title: "Salary", Amount: 1250, Type: entities.Income},
+			in:   entities.Input{Amount: 1250, Type: entities.Income},
+			want: entities.Input{Amount: 1250, Type: entities.Income},
 		},
 		{
 			name: "normal: expense with note",
-			in:   entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense, Note: "with friends"},
-			want: entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense, Note: "with friends"},
+			in:   entities.Input{Amount: 1250, Type: entities.Expense, Note: "with friends"},
+			want: entities.Input{Amount: 1250, Type: entities.Expense, Note: "with friends"},
 		},
 		{
 			name: "normal: expense without note",
-			in:   entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense},
-			want: entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense},
+			in:   entities.Input{Amount: 1250, Type: entities.Expense},
+			want: entities.Input{Amount: 1250, Type: entities.Expense},
 		},
 
-		// --- [single]: 8 frames ---
-		{
-			name: "T3 title 1 character",
-			in:   entities.Input{Title: "a", Amount: 1250, Type: entities.Expense},
-			want: entities.Input{Title: "a", Amount: 1250, Type: entities.Expense},
-		},
-		{
-			name: "T5 title exactly 255 characters",
-			in:   entities.Input{Title: strings.Repeat("a", 255), Amount: 1250, Type: entities.Expense},
-			want: entities.Input{Title: strings.Repeat("a", 255), Amount: 1250, Type: entities.Expense},
-		},
-		{
-			name: "T7 title 255 multi-byte characters",
-			in:   entities.Input{Title: strings.Repeat("あ", 255), Amount: 1250, Type: entities.Expense},
-			want: entities.Input{Title: strings.Repeat("あ", 255), Amount: 1250, Type: entities.Expense},
-		},
-		{
-			name: "T8 title with spaces around is trimmed",
-			in:   entities.Input{Title: "  Lunch  ", Amount: 1250, Type: entities.Expense},
-			want: entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense},
-		},
+		// --- [single]: 4 frames ---
 		{
 			name: "A3 smallest amount (1)",
-			in:   entities.Input{Title: "Lunch", Amount: 1, Type: entities.Expense},
-			want: entities.Input{Title: "Lunch", Amount: 1, Type: entities.Expense},
+			in:   entities.Input{Amount: 1, Type: entities.Expense},
+			want: entities.Input{Amount: 1, Type: entities.Expense},
 		},
 		{
 			name: "A5 largest amount (max int64)",
-			in:   entities.Input{Title: "Lunch", Amount: math.MaxInt64, Type: entities.Expense},
-			want: entities.Input{Title: "Lunch", Amount: math.MaxInt64, Type: entities.Expense},
+			in:   entities.Input{Amount: math.MaxInt64, Type: entities.Expense},
+			want: entities.Input{Amount: math.MaxInt64, Type: entities.Expense},
 		},
 		{
 			name: "N3 note exactly 255 characters",
-			in:   entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 255)},
-			want: entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 255)},
+			in:   entities.Input{Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 255)},
+			want: entities.Input{Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 255)},
 		},
 		{
 			name: "N5 note 255 characters with spaces around is trimmed and accepted",
-			in:   entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense, Note: "  " + strings.Repeat("a", 255) + "  "},
-			want: entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 255)},
+			in:   entities.Input{Amount: 1250, Type: entities.Expense, Note: "  " + strings.Repeat("a", 255) + "  "},
+			want: entities.Input{Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 255)},
 		},
 
-		// --- [single][error]: 3 frames, several problems at once ---
-		{
-			name:    "X1 title empty + amount 0 + type unknown",
-			in:      entities.Input{Title: "", Amount: 0, Type: "transfer"},
-			wantErr: "title is required",
-		},
+		// --- [single][error]: 2 frames, several problems at once ---
 		{
 			name:    "X2 amount 0 + type unknown + note 256",
-			in:      entities.Input{Title: "Lunch", Amount: 0, Type: "transfer", Note: strings.Repeat("a", 256)},
+			in:      entities.Input{Amount: 0, Type: "transfer", Note: strings.Repeat("a", 256)},
 			wantErr: "amount must be greater than 0",
 		},
 		{
 			name:    "X3 type unknown + note 256",
-			in:      entities.Input{Title: "Lunch", Amount: 1250, Type: "transfer", Note: strings.Repeat("a", 256)},
+			in:      entities.Input{Amount: 1250, Type: "transfer", Note: strings.Repeat("a", 256)},
 			wantErr: "type must be 'income' or 'expense'",
 		},
 	}
@@ -174,7 +134,7 @@ func TestValidate(t *testing.T) {
 
 // A valid input that uses the given category id
 func validInput(categoryID int64) entities.Input {
-	return entities.Input{Title: "Lunch", Amount: 1250, Type: entities.Expense, CategoryID: categoryID}
+	return entities.Input{Amount: 1250, Type: entities.Expense, CategoryID: categoryID}
 }
 
 // A category lookup that finds an active expense category with this id (accepts validInput(id))
@@ -184,7 +144,7 @@ func okCategory(id int64) *fakeCategoryGetter {
 
 // TestCreate: 5 frames
 func TestCreate_ReturnsSavedTransaction(t *testing.T) {
-	saved := entities.Transaction{ID: 1, Title: "Lunch", Amount: 1250, Type: entities.Expense}
+	saved := entities.Transaction{ID: 1, Amount: 1250, Type: entities.Expense}
 	repo := &fakeTransactionRepo{tx: saved}
 	cats := okCategory(3)
 	svc := NewTransactionService(repo, cats)
@@ -211,19 +171,19 @@ func TestCreate_ReturnsSavedTransaction(t *testing.T) {
 	}
 }
 
-func TestCreate_TrimsTitleSavedInRepo(t *testing.T) {
+func TestCreate_TrimsNoteSavedInRepo(t *testing.T) {
 	repo := &fakeTransactionRepo{}
 	svc := NewTransactionService(repo, okCategory(3))
 
 	in := validInput(3)
-	in.Title = "  Lunch  "
+	in.Note = "  with team  "
 	_, err := svc.Create(context.Background(), 7, in)
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if repo.gotInput.Title != "Lunch" {
-		t.Errorf("repository got %q, want %q", repo.gotInput.Title, "Lunch")
+	if repo.gotInput.Note != "with team" {
+		t.Errorf("repository got %q, want %q", repo.gotInput.Note, "with team")
 	}
 }
 
@@ -286,9 +246,9 @@ func storedTransaction() entities.Transaction {
 	return entities.Transaction{ID: 2, Category: entities.CategoryRef{ID: 5}}
 }
 
-// TestUpdate: 8 frames
+// TestUpdate: 7 frames
 func TestUpdate_ReturnUpdatedTransaction(t *testing.T) {
-	updated := entities.Transaction{ID: 2, Title: "Dinner", Amount: 1250, Type: entities.Expense}
+	updated := entities.Transaction{ID: 2, Amount: 1250, Type: entities.Expense}
 	repo := &fakeTransactionRepo{tx: storedTransaction(), updated: updated}
 	// The category is archived, but it is the one the transaction already has, so it is accepted.
 	// This also proves Update passes the current category id to checkCategory.
@@ -296,7 +256,6 @@ func TestUpdate_ReturnUpdatedTransaction(t *testing.T) {
 	svc := NewTransactionService(repo, cats)
 
 	in := validInput(5)
-	in.Title = "Dinner"
 	got, err := svc.Update(context.Background(), 8, 2, in)
 
 	if err != nil {
@@ -319,20 +278,19 @@ func TestUpdate_ReturnUpdatedTransaction(t *testing.T) {
 	}
 }
 
-func TestUpdate_TrimsTitleUpdatedInRepo(t *testing.T) {
+func TestUpdate_TrimsNoteUpdatedInRepo(t *testing.T) {
 	repo := &fakeTransactionRepo{tx: storedTransaction()}
 	svc := NewTransactionService(repo, okCategory(5))
 
 	in := validInput(5)
-	in.Title = "  Lunch  "
 	in.Note = "  Fried rice "
 	_, err := svc.Update(context.Background(), 7, 2, in)
 
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
-	if repo.gotInput.Title != "Lunch" || repo.gotInput.Note != "Fried rice" {
-		t.Errorf("repository got Title: %q, Note: %q, want %q, %q", repo.gotInput.Title, repo.gotInput.Note, "Lunch", "Fried rice")
+	if repo.gotInput.Note != "Fried rice" {
+		t.Errorf("repository got Note: %q, want %q", repo.gotInput.Note, "Fried rice")
 	}
 }
 
@@ -495,8 +453,8 @@ func TestCheckCategory(t *testing.T) {
 
 // TestList: 8 frames
 func TestList_PassesFilterAndReturnsItems(t *testing.T) {
-	salary := entities.Transaction{ID: 1, Title: "Salary", Amount: 5000, Type: entities.Income}
-	lunch := entities.Transaction{ID: 2, Title: "Lunch", Amount: 1250, Type: entities.Expense}
+	salary := entities.Transaction{ID: 1, Amount: 5000, Type: entities.Income}
+	lunch := entities.Transaction{ID: 2, Amount: 1250, Type: entities.Expense}
 
 	tests := []struct {
 		name      string
@@ -593,7 +551,7 @@ func TestList_InvalidFilterDoesNotCallRepo(t *testing.T) {
 
 // TestGetByID: 3 frames
 func TestGetByID_ReturnsTransaction(t *testing.T) {
-	found := entities.Transaction{ID: 3, Title: "Lunch", Amount: 1250, Type: entities.Expense}
+	found := entities.Transaction{ID: 3, Amount: 1250, Type: entities.Expense}
 	repo := &fakeTransactionRepo{tx: found}
 	svc := NewTransactionService(repo, &fakeCategoryGetter{})
 
