@@ -29,7 +29,7 @@ What the database itself enforces:
 |---|---|
 | `amount` must be greater than 0 | `CHECK (amount > 0)` |
 | `type` is `income` or `expense` | `ENUM`, strict mode rejects anything else |
-| `title` at most 255 characters, `note` at most 255 | `VARCHAR(255)`, strict mode rejects longer |
+| `note` at most 255 characters | `VARCHAR(255)`, strict mode rejects longer |
 | The row must belong to an existing user | foreign key `user_id` -> `users(id)` |
 | The row must use an existing category | foreign key `category_id` -> `categories(id)` |
 | Deleting a user deletes their transactions | `ON DELETE CASCADE` |
@@ -42,7 +42,7 @@ The repository does no validation of its own (the service does, including "the c
 
 ### Create(userID, input)
 
-Saves a new row for this user (with `input.CategoryID`) and returns it as stored (with the new `id` and `created_at` set by the database, and its category). If the database refuses the values (amount 0, unknown type, too-long title, unknown user, unknown category), the error is returned as it is, and nothing is saved.
+Saves a new row for this user (with `input.CategoryID`) and returns it as stored (with the new `id` and `created_at` set by the database, and its category). If the database refuses the values (amount 0, unknown type, unknown user, unknown category), the error is returned as it is, and nothing is saved.
 
 ### GetByID(userID, id)
 
@@ -58,7 +58,7 @@ Returns all rows of this user, newest first (`created_at` descending; rows with 
 
 ### Update(userID, id, input)
 
-Replaces `title`, `amount`, `type`, `note` and the category of this user's row and returns the row as stored. `id` and `created_at` do not change. If no row with this id belongs to this user return `ErrNotFound`, and change nothing. Saving the same values again is fine (it is not an error even though MySQL changes 0 rows).
+Replaces `amount`, `type`, `note` and the category of this user's row and returns the row as stored. `id` and `created_at` do not change. If no row with this id belongs to this user return `ErrNotFound`, and change nothing. Saving the same values again is fine (it is not an error even though MySQL changes 0 rows).
 
 ### Delete(userID, id)
 
@@ -70,7 +70,7 @@ Returns `TotalIncome` (sum of this user's income amounts) and `TotalExpense` (su
 
 ### Not tested here
 
-- Validation of title, amount and type before saving: the service (unit tests)
+- Validation of amount, type and note before saving: the service (unit tests)
 - Two requests changing the same row at the same moment: needs concurrent requests
 
 ---
@@ -96,11 +96,6 @@ Parameter: Input
     A2  1234                                                   [if userExists]
     A3  0                                                      [error] [if userExists]  -> an error from the database (check)
 
-  Category: Title
-    L1  a normal title                                         [if userExists]
-    L2  255 characters                                         [single] [if userExists]
-    L3  256 characters                                         [error] [if userExists]  -> an error from the database (too long)
-
   Category: Note
     N1  a normal note                                          [if userExists]
     N2  empty                                                  [single] [if userExists]
@@ -111,11 +106,13 @@ Parameter: Input
 ```
 
 Extra checks:
-- **Normal (U1 x T1 x A2 x L1 x N1 x K1):** no error; `id` is greater than 0; the fields equal the input; `created_at` is set; `category` is `{id, name: "Other", is_archived: false}`; `GetByID` finds the same row for this user; the other user does not see it.
-- **T2, A1, L2, N2:** the saved values come back unchanged (L2: all 255 characters; N2: empty note is `""`).
+- **Normal (U1 x T1 x A2 x N1 x K1):** no error; `id` is greater than 0; the fields equal the input; `created_at` is set; `category` is `{id, name: "Other", is_archived: false}`; `GetByID` finds the same row for this user; the other user does not see it.
+- **T2, A1, N2:** the saved values come back unchanged (N2: empty note is `""`).
 - **Every error frame:** the error is not `nil`, the returned transaction is empty, and the table has no row.
 
-Frames: normal 1, T2 1, A1 1, L2 1, N2 1, T3 1, A3 1, L3 1, U2 1, K2 1 = **10**
+Frames: normal 1, T2 1, A1 1, N2 1, T3 1, A3 1, U2 1, K2 1 = **8**
+
+(The frame ids are not renumbered after the title was removed, so the test names stay the same. There is no `L` series any more.)
 
 ### 2.2 GetByID
 
@@ -245,11 +242,11 @@ Frames: **1**
 
 | Method | Frames |
 |---|---|
-| Create | 10 |
+| Create | 8 |
 | GetByID | 5 |
 | List | 7 |
 | Update | 5 |
 | Delete | 3 |
 | Summary | 5 |
 | Schema rule (cascade) | 1 |
-| **Total** | **36** |
+| **Total** | **34** |

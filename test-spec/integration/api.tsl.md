@@ -206,7 +206,7 @@ Frames: T2 x Q1..Q11 = 11, T3..T8 on Q2 = 6 → **17**
 ```
 Parameter: Request body
   Category: Content
-    C1  a valid income (title, amount, type, note) with the built-in "Other" income category   [property valid]
+    C1  a valid income (amount, type, note) with the built-in "Other" income category   [property valid]
     C2  amount 0                                               [error]  -> 400 "amount must be greater than 0" (service's message)
     C3  type "other"                                           [error]  -> 400 "type must be 'income' or 'expense'" (service's message)
     C4  not JSON                                               [error]  -> 400 "invalid json body"
@@ -289,7 +289,7 @@ Parameter: id and body
 Extra checks:
 - **J1 x K1:** 200; the response and the stored row have the new values, including the new category.
 - **J2:** the other user's transaction is unchanged.
-- **J1 x K3:** 200. Keeping an archived category is allowed, so the user can still fix the title or note. (Switching **to** an archived category is the same rule as POST frame G4 and is not repeated here.)
+- **J1 x K3:** 200. Keeping an archived category is allowed, so the user can still fix the note. (Switching **to** an archived category is the same rule as POST frame G4 and is not repeated here.)
 
 Frames: J1xK1, J1xK2, J1xK3, J2, J3, J4 = **6**
 

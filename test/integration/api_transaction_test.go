@@ -25,7 +25,7 @@ func idPath(id int64) string { return "/transactions/" + strconv.FormatInt(id, 1
 // checks the fields of a transaction from a response against the stored row
 func assertSameTransaction(t *testing.T, got, want entities.Transaction) {
 	t.Helper()
-	if got.ID != want.ID || got.Title != want.Title || got.Amount != want.Amount || got.Type != want.Type || got.Note != want.Note {
+	if got.ID != want.ID || got.Amount != want.Amount || got.Type != want.Type || got.Note != want.Note {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	if got.Category != want.Category {
@@ -57,7 +57,7 @@ func badIDCases(otherRowID, lastID int64) []badIDCase {
 func TestAPI_CreateTransaction_Valid(t *testing.T) { // C1
 	resetTables(t)
 	callerID, token, _ := seedCallerAndOther(t)
-	in := entities.Input{Title: "Salary", Amount: 1234, Type: entities.Income, Note: "december", CategoryID: otherIncomeID}
+	in := entities.Input{Amount: 1234, Type: entities.Income, Note: "december", CategoryID: otherIncomeID}
 
 	rec := do(t, testHandler, http.MethodPost, "/transactions", token, in)
 
@@ -65,7 +65,7 @@ func TestAPI_CreateTransaction_Valid(t *testing.T) { // C1
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusCreated, rec.Body.String())
 	}
 	got := decode[entities.Transaction](t, rec)
-	if got.ID <= 0 || got.Title != in.Title || got.Amount != in.Amount || got.Type != in.Type || got.Note != in.Note {
+	if got.ID <= 0 || got.Amount != in.Amount || got.Type != in.Type || got.Note != in.Note {
 		t.Errorf("got %+v, want an id and the fields of %+v", got, in)
 	}
 	if want := (entities.CategoryRef{ID: otherIncomeID, Name: "Other", IsArchived: false}); got.Category != want {
@@ -120,10 +120,10 @@ func TestAPI_CreateTransaction_Refused(t *testing.T) {
 		body    any
 		message string
 	}{
-		{"C2_AmountZero", entities.Input{Title: "Lunch", Amount: 0, Type: entities.Expense}, "amount must be greater than 0"},
-		{"C3_UnknownType", entities.Input{Title: "Lunch", Amount: 5, Type: entities.Type("other")}, "type must be 'income' or 'expense'"},
+		{"C2_AmountZero", entities.Input{Amount: 0, Type: entities.Expense}, "amount must be greater than 0"},
+		{"C3_UnknownType", entities.Input{Amount: 5, Type: entities.Type("other")}, "type must be 'income' or 'expense'"},
 		{"C4_NotJSON", "{{", "invalid json body"},
-		{"C5_ExtraField", `{"title":"Lunch","amount":5,"type":"income","note":"","user_id":5}`, "invalid json body"},
+		{"C5_ExtraField", `{"amount":5,"type":"income","note":"","user_id":5}`, "invalid json body"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -260,7 +260,7 @@ func TestAPI_UpdateTransaction_Valid(t *testing.T) { // J1 x K1
 	resetTables(t)
 	callerID, token, _ := seedCallerAndOther(t)
 	id := seedTransaction(t, callerID, sampleTransactionInput(), hoursAgo(2))
-	in := entities.Input{Title: "Salary", Amount: 999, Type: entities.Income, Note: "changed", CategoryID: otherIncomeID}
+	in := entities.Input{Amount: 999, Type: entities.Income, Note: "changed", CategoryID: otherIncomeID}
 
 	rec := do(t, testHandler, http.MethodPut, idPath(id), token, in)
 
@@ -268,7 +268,7 @@ func TestAPI_UpdateTransaction_Valid(t *testing.T) { // J1 x K1
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
 	}
 	got := decode[entities.Transaction](t, rec)
-	if got.ID != id || got.Title != in.Title || got.Amount != in.Amount || got.Type != in.Type || got.Note != in.Note {
+	if got.ID != id || got.Amount != in.Amount || got.Type != in.Type || got.Note != in.Note {
 		t.Errorf("response %+v, want id %d with the fields of %+v", got, id, in)
 	}
 	assertSameTransaction(t, got, storedTransaction(t, id)) // the table has the same values
@@ -281,7 +281,7 @@ func TestAPI_UpdateTransaction_KeepsArchivedCategory(t *testing.T) { // J1 x K3
 	in := sampleTransactionInput()
 	in.CategoryID = old
 	id := seedTransaction(t, callerID, in, hoursAgo(1))
-	in.Title = "Fixed title"
+	in.Note = "Fixed note"
 
 	rec := do(t, testHandler, http.MethodPut, idPath(id), token, in)
 
@@ -289,8 +289,8 @@ func TestAPI_UpdateTransaction_KeepsArchivedCategory(t *testing.T) { // J1 x K3
 		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
 	}
 	got := decode[entities.Transaction](t, rec)
-	if got.Title != "Fixed title" {
-		t.Errorf("Title = %q, want %q", got.Title, "Fixed title")
+	if got.Note != "Fixed note" {
+		t.Errorf("Note = %q, want %q", got.Note, "Fixed note")
 	}
 	if want := (entities.CategoryRef{ID: old, Name: "Old", IsArchived: true}); got.Category != want {
 		t.Errorf("Category = %+v, want %+v", got.Category, want)
@@ -303,7 +303,7 @@ func TestAPI_UpdateTransaction_AmountZero(t *testing.T) { // J1 x K2
 	id := seedTransaction(t, callerID, sampleTransactionInput(), hoursAgo(1))
 	before := storedTransaction(t, id)
 	in := sampleTransactionInput()
-	in.Title, in.Amount = "Should not be saved", 0
+	in.Note, in.Amount = "Should not be saved", 0
 
 	rec := do(t, testHandler, http.MethodPut, idPath(id), token, in)
 
@@ -319,7 +319,7 @@ func TestAPI_UpdateTransaction_Refused(t *testing.T) {
 	lastID := seedTransaction(t, callerID, sampleTransactionInput(), hoursAgo(2))
 	otherRowID := seedTransaction(t, otherID, sampleTransactionInput(), hoursAgo(1))
 	otherBefore := storedTransaction(t, otherRowID)
-	in := entities.Input{Title: "Hijacked", Amount: 1, Type: entities.Income, Note: "mine now"}
+	in := entities.Input{Amount: 1, Type: entities.Income, Note: "mine now"}
 
 	for _, c := range badIDCases(otherRowID, lastID) {
 		t.Run(c.name, func(t *testing.T) { // J2, J3, J4

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 
 	"expense-tracker/internal/domain/entities"
@@ -22,14 +21,14 @@ func ids(txs []entities.Transaction) []int64 {
 	return out
 }
 
-// TestTransactionRepo Create: 10 frames
+// TestTransactionRepo Create: 8 frames
 
 func TestTransactionRepo_Create_SavesIncome(t *testing.T) { // U1 x T1 x A2 x L1 x N1
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
 	other := seedUser(t, "other@example.com")
 	repo := repositories.NewTransactionRepository(testDB)
-	in := entities.Input{Title: "Salary", Amount: 1234, Type: entities.Income, Note: "december", CategoryID: otherIncomeID}
+	in := entities.Input{Amount: 1234, Type: entities.Income, Note: "december", CategoryID: otherIncomeID}
 
 	got, err := repo.Create(context.Background(), me, in)
 
@@ -42,7 +41,7 @@ func TestTransactionRepo_Create_SavesIncome(t *testing.T) { // U1 x T1 x A2 x L1
 	if got.ID <= 0 {
 		t.Errorf("ID = %d, want greater than 0", got.ID)
 	}
-	if got.Title != in.Title || got.Amount != in.Amount || got.Type != in.Type || got.Note != in.Note {
+	if got.Amount != in.Amount || got.Type != in.Type || got.Note != in.Note {
 		t.Errorf("got %+v, want the fields of %+v", got, in)
 	}
 	if got.CreatedAt.IsZero() {
@@ -93,23 +92,6 @@ func TestTransactionRepo_Create_AmountOne(t *testing.T) { // A1
 	}
 }
 
-func TestTransactionRepo_Create_Title255Characters(t *testing.T) { // L2
-	resetTables(t)
-	me := seedUser(t, "me@example.com")
-	repo := repositories.NewTransactionRepository(testDB)
-	in := sampleTransactionInput()
-	in.Title = strings.Repeat("a", 255)
-
-	got, err := repo.Create(context.Background(), me, in)
-
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got.Title != in.Title {
-		t.Errorf("Title has %d characters, want the full %d", len(got.Title), len(in.Title))
-	}
-}
-
 func TestTransactionRepo_Create_EmptyNote(t *testing.T) { // N2
 	resetTables(t)
 	me := seedUser(t, "me@example.com")
@@ -141,15 +123,6 @@ func TestTransactionRepo_Create_AmountZero(t *testing.T) { // A3
 	me := seedUser(t, "me@example.com")
 	in := sampleTransactionInput()
 	in.Amount = 0
-
-	assertCreateRefused(t, me, in)
-}
-
-func TestTransactionRepo_Create_Title256Characters(t *testing.T) { // L3
-	resetTables(t)
-	me := seedUser(t, "me@example.com")
-	in := sampleTransactionInput()
-	in.Title = strings.Repeat("a", 256)
 
 	assertCreateRefused(t, me, in)
 }
@@ -203,7 +176,7 @@ func TestTransactionRepo_GetByID_OnlyMyRowExists(t *testing.T) { // G1 x O1
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := sampleTransactionInput()
-	if got.ID != id || got.Title != want.Title || got.Amount != want.Amount || got.Type != want.Type || got.Note != want.Note {
+	if got.ID != id || got.Amount != want.Amount || got.Type != want.Type || got.Note != want.Note {
 		t.Errorf("got %+v, want id %d with the fields of %+v", got, id, want)
 	}
 	if !got.CreatedAt.Equal(createdAt) {
@@ -217,7 +190,7 @@ func TestTransactionRepo_GetByID_ReturnsTheRightRow(t *testing.T) { // G1 x O2
 	other := seedUser(t, "other@example.com")
 	seedTransaction(t, me, sampleTransactionInput(), hoursAgo(3))
 	wanted := sampleTransactionInput()
-	wanted.Title = "Wanted"
+	wanted.Note = "Wanted"
 	wantID := seedTransaction(t, me, wanted, hoursAgo(2))
 	seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
 	repo := repositories.NewTransactionRepository(testDB)
@@ -227,8 +200,8 @@ func TestTransactionRepo_GetByID_ReturnsTheRightRow(t *testing.T) { // G1 x O2
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got.ID != wantID || got.Title != "Wanted" {
-		t.Errorf("got id %d, title %q; want id %d, title %q", got.ID, got.Title, wantID, "Wanted")
+	if got.ID != wantID || got.Note != "Wanted" {
+		t.Errorf("got id %d, note %q; want id %d, note %q", got.ID, got.Note, wantID, "Wanted")
 	}
 }
 
@@ -446,7 +419,7 @@ func TestTransactionRepo_Update_ChangesMyRow(t *testing.T) { // W1 x V1
 	untouchedID := seedTransaction(t, me, sampleTransactionInput(), hoursAgo(1))
 	untouchedBefore := storedTransaction(t, untouchedID)
 	repo := repositories.NewTransactionRepository(testDB)
-	in := entities.Input{Title: "Salary", Amount: 999, Type: entities.Income, Note: "changed", CategoryID: otherIncomeID}
+	in := entities.Input{Amount: 999, Type: entities.Income, Note: "changed", CategoryID: otherIncomeID}
 
 	got, err := repo.Update(context.Background(), me, id, in)
 
@@ -459,7 +432,7 @@ func TestTransactionRepo_Update_ChangesMyRow(t *testing.T) { // W1 x V1
 	if got.ID != id {
 		t.Errorf("ID = %d, want %d", got.ID, id)
 	}
-	if got.Title != in.Title || got.Amount != in.Amount || got.Type != in.Type || got.Note != in.Note {
+	if got.Amount != in.Amount || got.Type != in.Type || got.Note != in.Note {
 		t.Errorf("got %+v, want the fields of %+v", got, in)
 	}
 	if !got.CreatedAt.Equal(createdAt) {
@@ -497,7 +470,7 @@ func TestTransactionRepo_Update_AmountZero(t *testing.T) { // V3
 	before := storedTransaction(t, id)
 	repo := repositories.NewTransactionRepository(testDB)
 	in := sampleTransactionInput()
-	in.Title = "Should not be saved"
+	in.Note = "Should not be saved"
 	in.Amount = 0
 
 	got, err := repo.Update(context.Background(), me, id, in)
@@ -539,7 +512,7 @@ func TestTransactionRepo_Update_OtherUsersRow(t *testing.T) { // W3
 	othersID := seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
 	before := storedTransaction(t, othersID)
 	repo := repositories.NewTransactionRepository(testDB)
-	in := entities.Input{Title: "Hijacked", Amount: 1, Type: entities.Income, Note: "mine now", CategoryID: otherIncomeID}
+	in := entities.Input{Amount: 1, Type: entities.Income, Note: "mine now", CategoryID: otherIncomeID}
 
 	got, err := repo.Update(context.Background(), me, othersID, in)
 
