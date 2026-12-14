@@ -13,7 +13,7 @@ import (
 
 type transactionService interface {
 	Create(ctx context.Context, userID int64, input entities.Input) (entities.Transaction, error)
-	List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, error)
+	List(ctx context.Context, userID int64, filter entities.ListFilter) (entities.Page[entities.Transaction], error)
 	GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error)
 	Update(ctx context.Context, userID int64, id int64, in entities.Input) (entities.Transaction, error)
 	Delete(ctx context.Context, userID int64, id int64) error

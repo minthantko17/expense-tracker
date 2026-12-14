@@ -39,9 +39,36 @@ type Summary struct {
 	Balance      int64 `json:"balance"`
 }
 
+type SortField string
+
+const (
+	SortByDate   SortField = "date"
+	SortByAmount SortField = "amount"
+)
+
+func (f SortField) IsValid() bool {
+	return f == SortByDate || f == SortByAmount
+}
+
+type SortOrder string
+
+const (
+	Asc  SortOrder = "asc"
+	Desc SortOrder = "desc"
+)
+
+func (o SortOrder) IsValid() bool {
+	return o == Asc || o == Desc
+}
+
 type ListFilter struct {
-	Type       Type
+	Type       Type  // income or expense
 	CategoryID int64 // 0 = no filter
+
+	Page  int       // page start at 0
+	Size  int       // 0 = default size
+	Sort  SortField // empty = by date as default
+	Order SortOrder // default desc
 }
 
 type CategoryRef struct {

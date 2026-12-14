@@ -35,7 +35,12 @@ func (g *Gateway) listTransactions(w http.ResponseWriter, r *http.Request) {
 	// filters
 	q := r.URL.Query()
 	filter := entities.ListFilter{
-		Type: entities.Type(q.Get("type")), // like type casting
+		Type:  entities.Type(q.Get("type")), // like type casting
+		Sort:  entities.SortField(q.Get("sort")),
+		Order: entities.SortOrder(q.Get("order")),
+	}
+	if !optionalInt(w, q.Get("page"), "page", &filter.Page) || !optionalInt(w, q.Get("size"), "size", &filter.Size) {
+		return
 	}
 	if v := q.Get("category_id"); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)
@@ -46,12 +51,12 @@ func (g *Gateway) listTransactions(w http.ResponseWriter, r *http.Request) {
 		filter.CategoryID = id
 	}
 
-	items, err := g.transactionService.List(r.Context(), userID, filter)
+	page, err := g.transactionService.List(r.Context(), userID, filter)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, items)
+	httpx.JSON(w, http.StatusOK, page)
 }
 
 func (g *Gateway) getTransaction(w http.ResponseWriter, r *http.Request) {
@@ -138,4 +143,19 @@ func parseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+// optionalInt reads a whole-number query parameter. An empty value is fine (dst is left as it is).
+// If it is not a number, the 400 is written here and false is returned, so the handler can stop.
+func optionalInt(w http.ResponseWriter, value, name string, dst *int) bool {
+	if value == "" {
+		return true
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid "+name)
+		return false
+	}
+	*dst = n
+	return true
 }

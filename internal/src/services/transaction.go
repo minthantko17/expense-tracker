@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -9,9 +10,15 @@ import (
 	"expense-tracker/internal/domain/entities"
 )
 
+const (
+	defaultPageSize = 20
+	maxPageSize     = 100
+	maxPage         = 1_000_000 // keeps page*size far from overflowing, and refuses absurd offsets
+)
+
 type transactionRepository interface {
 	Create(ctx context.Context, userID int64, in entities.Input) (entities.Transaction, error)
-	List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, error)
+	List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, int, error)
 	GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error)
 	Update(ctx context.Context, userID int64, id int64, in entities.Input) (entities.Transaction, error)
 	Delete(ctx context.Context, userID int64, id int64) error
@@ -46,11 +53,22 @@ func (s *TransactionService) Create(ctx context.Context, userID int64, in entiti
 	return s.repo.Create(ctx, userID, in)
 }
 
-func (s *TransactionService) List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, error) {
+func (s *TransactionService) List(ctx context.Context, userID int64, filter entities.ListFilter) (entities.Page[entities.Transaction], error) {
 	if filter.Type != "" && !filter.Type.IsValid() {
-		return nil, &entities.ValidationError{Message: "type must be 'income' or 'expense'"}
+		return entities.Page[entities.Transaction]{}, &entities.ValidationError{Message: "type must be 'income' or 'expense'"}
 	}
-	return s.repo.List(ctx, userID, filter)
+
+	filter, err := normalizeListFilter(filter)
+	if err != nil {
+		return entities.Page[entities.Transaction]{}, err
+	}
+
+	items, total, err := s.repo.List(ctx, userID, filter)
+	if err != nil {
+		return entities.Page[entities.Transaction]{}, err
+	}
+
+	return entities.NewPage[entities.Transaction](items, filter.Page, filter.Size, total), nil
 }
 
 func (s *TransactionService) GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error) {
@@ -138,4 +156,30 @@ func (s *TransactionService) checkCategory(
 		return entities.ErrCategoryArchived
 	}
 	return nil
+}
+
+// Fills in the default values and checks the paging and sorting values.
+// Default sort : by date, newest first order
+func normalizeListFilter(f entities.ListFilter) (entities.ListFilter, error) {
+	if f.Size == 0 {
+		f.Size = defaultPageSize
+	}
+	if f.Sort == "" {
+		f.Sort = entities.SortByDate
+	}
+	if f.Order == "" {
+		f.Order = entities.Desc
+	}
+
+	switch {
+	case f.Page < 0 || f.Page > maxPage:
+		return f, &entities.ValidationError{Message: fmt.Sprintf("page must be between 0 and %d", maxPage)}
+	case f.Size < 1 || f.Size > maxPageSize:
+		return f, &entities.ValidationError{Message: fmt.Sprintf("size must be between 1 and %d", maxPageSize)}
+	case !f.Sort.IsValid():
+		return f, &entities.ValidationError{Message: "sort must be 'date' or 'amount'"}
+	case !f.Order.IsValid():
+		return f, &entities.ValidationError{Message: "order must be 'asc' or 'desc'"}
+	}
+	return f, nil
 }

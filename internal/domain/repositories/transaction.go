@@ -47,22 +47,37 @@ func (r *TransactionRepository) Create(ctx context.Context, userID int64, in ent
 	return r.GetByID(ctx, userID, id)
 }
 
-func (r *TransactionRepository) List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, error) {
-	query := transactionSelect + ` WHERE t.user_id = ?`
+// Return items[] for the page, overall total items, err
+func (r *TransactionRepository) List(
+	ctx context.Context,
+	userID int64,
+	filter entities.ListFilter,
+) ([]entities.Transaction, int, error) {
+	// WHERE clause
+	where := ` WHERE t.user_id = ?`
 	args := []any{userID}
 	if filter.Type != "" {
-		query += ` AND t.type = ?`
+		where += ` AND t.type = ?`
 		args = append(args, filter.Type)
 	}
 	if filter.CategoryID != 0 {
-		query += ` AND t.category_id = ?`
+		where += ` AND t.category_id = ?`
 		args = append(args, filter.CategoryID)
 	}
-	query += ` ORDER BY t.date DESC, t.created_at DESC, t.id DESC`
+
+	// total rows counts in db
+	var total int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM transactions t`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	// rows for this page
+	query := transactionSelect + where + ` ORDER BY ` + orderBy(filter) + ` LIMIT ? OFFSET ?`
+	args = append(args, filter.Size, filter.Page*filter.Size)
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -70,15 +85,15 @@ func (r *TransactionRepository) List(ctx context.Context, userID int64, filter e
 	for rows.Next() {
 		t, err := scanTransaction(rows)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		items = append(items, t)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
-	return items, nil
+	return items, total, nil
 }
 
 func (r *TransactionRepository) GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error) {
@@ -146,4 +161,20 @@ func (r *TransactionRepository) Summary(ctx context.Context, userID int64) (enti
 		return entities.Summary{}, err
 	}
 	return summary, nil
+}
+
+// --- helper ---
+
+// Builds value for ORDER BY of the list.
+// Most recent value come first for tie cases.
+func orderBy(f entities.ListFilter) string {
+	dir := "DESC" // default desc
+	if f.Order == entities.Asc {
+		dir = "ASC"
+	}
+	if f.Sort == entities.SortByAmount {
+		return "t.amount " + dir + ", t.date DESC, t.created_at DESC, t.id DESC"
+	}
+
+	return "t.date " + dir + ", t.created_at DESC, t.id DESC"
 }
