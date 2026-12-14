@@ -56,13 +56,24 @@ func (r *TransactionRepository) List(
 	// WHERE clause
 	where := ` WHERE t.user_id = ?`
 	args := []any{userID}
+	// Type
 	if filter.Type != "" {
 		where += ` AND t.type = ?`
 		args = append(args, filter.Type)
 	}
+	// Category
 	if filter.CategoryID != 0 {
 		where += ` AND t.category_id = ?`
 		args = append(args, filter.CategoryID)
+	}
+	// Date range
+	if filter.From != "" {
+		where += ` AND t.date >= ?`
+		args = append(args, filter.From)
+	}
+	if filter.To != "" {
+		where += ` AND t.date <= ?`
+		args = append(args, filter.To)
 	}
 
 	// total rows counts in db

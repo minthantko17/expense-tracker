@@ -58,6 +58,10 @@ func (s *TransactionService) List(ctx context.Context, userID int64, filter enti
 		return entities.Page[entities.Transaction]{}, &entities.ValidationError{Message: "type must be 'income' or 'expense'"}
 	}
 
+	if err := checkDateRange(filter.From, filter.To); err != nil {
+		return entities.Page[entities.Transaction]{}, err
+	}
+
 	filter, err := normalizeListFilter(filter)
 	if err != nil {
 		return entities.Page[entities.Transaction]{}, err
@@ -154,6 +158,20 @@ func (s *TransactionService) checkCategory(
 	// Keeping an archived(soft deleted) category is allowed, but switching to archived is denied.
 	if c.IsArchived() && c.ID != currentCategoryID {
 		return entities.ErrCategoryArchived
+	}
+	return nil
+}
+
+// 'from' and 'to' dates are iinclusive. Must be in YYYY-MM-DD format. 'from' must not be after 'to'.
+func checkDateRange(from, to string) error {
+	if from != "" && !validDate(from) {
+		return &entities.ValidationError{Message: "from must be a real day in the form YYYY-MM-DD"}
+	}
+	if to != "" && !validDate(to) {
+		return &entities.ValidationError{Message: "to must be a real day in the form YYYY-MM-DD"}
+	}
+	if from != "" && to != "" && from > to {
+		return &entities.ValidationError{Message: "from must not be after to"}
 	}
 	return nil
 }

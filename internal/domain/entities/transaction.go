@@ -62,8 +62,10 @@ func (o SortOrder) IsValid() bool {
 }
 
 type ListFilter struct {
-	Type       Type  // income or expense
-	CategoryID int64 // 0 = no filter
+	Type       Type   // income or expense
+	CategoryID int64  // 0 = no filter
+	From       string // YYYY-MM-DD, first day included. Empty = no limit
+	To         string // YYYY-MM-DD, last day included. Empty = no limit
 
 	Page  int       // page start at 0
 	Size  int       // 0 = default size

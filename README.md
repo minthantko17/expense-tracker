@@ -16,7 +16,7 @@ Amounts are stored as integer **cents** (`1250` means `12.50`) to avoid rounding
 
 Every transaction has a `date`: the calendar day it belongs to (`YYYY-MM-DD`), chosen by the client. It has no time and no time zone, so the client sends the user's own local day. `created_at` is only the moment the row was recorded (UTC). The list is ordered by `date`, newest first.
 
-`GET /transactions` returns one page: `{items, page, size, total, total_pages, is_first, is_last}`. Pages start at 0. Query: `page` (default 0), `size` (default 20, max 100), `sort=date|amount` (default `date`), `order=asc|desc` (default `desc`), plus `type` and `category_id`. When rows tie, the most recently recorded comes first.
+`GET /transactions` returns one page: `{items, page, size, total, total_pages, is_first, is_last}`. Pages start at 0. Query: `page` (default 0), `size` (default 20, max 100), `sort=date|amount` (default `date`), `order=asc|desc` (default `desc`), plus `type`, `category_id` and a day range `from` / `to` (`YYYY-MM-DD`, both days included, each optional). When rows tie, the most recently recorded comes first.
 
 ### Categories
 

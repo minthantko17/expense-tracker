@@ -36,6 +36,8 @@ func (g *Gateway) listTransactions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	filter := entities.ListFilter{
 		Type:  entities.Type(q.Get("type")), // like type casting
+		From:  q.Get("from"),
+		To:    q.Get("to"),
 		Sort:  entities.SortField(q.Get("sort")),
 		Order: entities.SortOrder(q.Get("order")),
 	}
