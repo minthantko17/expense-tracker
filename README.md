@@ -7,13 +7,20 @@ A small REST API for tracking income and expenses, built with Go (`net/http`) an
 - Register and log in (JWT access token + refresh token)
 - Create, list, view, update and delete transactions (income or expense)
 - Every user only sees their own transactions
-- Filter the list by type (`?type=income` or `?type=expense`)
+- Filter the list by type (`?type=income` or `?type=expense`) or by category
+- Categories: built-in ones for everyone, plus your own custom ones
 - Summary of total income, total expense and balance
 - API docs for the endpoints with Swagger UI at `/docs`
 
 Amounts are stored as integer **cents** (`1250` means `12.50`) to avoid rounding errors.
 
 Every transaction has a `date`: the calendar day it belongs to (`YYYY-MM-DD`), chosen by the client. It has no time and no time zone, so the client sends the user's own local day. `created_at` is only the moment the row was recorded (UTC). The list is ordered by `date`, newest first.
+
+`GET /transactions` returns one page: `{items, page, size, total, total_pages, is_first, is_last}`. Pages start at 0. Query: `page` (default 0), `size` (default 20, max 100), `sort=date|amount` (default `date`), `order=asc|desc` (default `desc`), plus `type` and `category_id`. When rows tie, the most recently recorded comes first.
+
+### Categories
+
+Every transaction has a category of its own type (income or expense). Built-in categories are shared by everyone, and you can add your own. Deleting a category that has transactions archives it instead of removing it, and it can be restored.
 
 ## Requirements
 
@@ -101,11 +108,16 @@ Send the access token as `Authorization: Bearer <access_token>` on every route m
 | POST | `/auth/refresh` | public | Swap a refresh token for a new pair |
 | POST | `/auth/logout` | public | Revoke a refresh token |
 | POST | `/transactions` | token | Create a transaction |
-| GET | `/transactions` | token | List your transactions (optional `?type=`) |
+| GET | `/transactions` | token | List your transactions, one page at a time (see below) |
 | GET | `/transactions/{id}` | token | Get one transaction |
 | PUT | `/transactions/{id}` | token | Update a transaction |
 | DELETE | `/transactions/{id}` | token | Delete a transaction |
 | GET | `/transactions/summary` | token | Total income, total expense, balance |
+| GET | `/categories` | token | List built-in and your own categories (`?type=`, `?include_archived=true`) |
+| POST | `/categories` | token | Create a custom category |
+| PATCH | `/categories/{id}` | token | Rename a custom category |
+| DELETE | `/categories/{id}` | token | Delete a custom category (archived instead if it is used) |
+| POST | `/categories/{id}/restore` | token | Bring an archived category back |
 
 Errors look like `{"error": "message"}`. A transaction that belongs to someone else returns `404`.
 

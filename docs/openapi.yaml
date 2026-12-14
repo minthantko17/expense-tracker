@@ -147,7 +147,7 @@ paths:
   /transactions:
     get:
       tags: [transactions]
-      summary: List transactions (newest day first, then the most recently recorded)
+      summary: List transactions (paged; default newest day first, then the most recently recorded)
       parameters:
         - name: type
           in: query
@@ -163,15 +163,47 @@ paths:
             type: integer
             format: int64
             minimum: 1
+        - name: page
+          in: query
+          required: false
+          description: Page number, counted from 0 (the first page is 0).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+            default: 0
+        - name: size
+          in: query
+          required: false
+          description: How many transactions per page. 0 or omitted means the default.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: sort
+          in: query
+          required: false
+          description: What to sort by. Ties are broken by the most recently recorded first.
+          schema:
+            type: string
+            enum: [date, amount]
+            default: date
+        - name: order
+          in: query
+          required: false
+          description: Sort direction.
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
       responses:
         "200":
-          description: List of transactions
+          description: One page of transactions
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Transaction"
+                $ref: "#/components/schemas/TransactionPage"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -567,6 +599,30 @@ components:
           description: A category of the same type that is not archived (an update may keep the archived one it already has).
           example: 1
 
+    TransactionPage:
+      type: object
+      required: [items, page, size, total, total_pages, is_first, is_last]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Transaction"
+        page:
+          type: integer
+          description: This page's number (starts at 0).
+        size:
+          type: integer
+          description: The page size used.
+        total:
+          type: integer
+          description: How many transactions match the filters, over all pages.
+        total_pages:
+          type: integer
+          description: Number of pages (0 when nothing matches).
+        is_first:
+          type: boolean
+        is_last:
+          type: boolean
     Transaction:
       type: object
       properties:
