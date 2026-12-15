@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,7 +12,10 @@ import (
 	"expense-tracker/internal/domain/entities"
 )
 
-// TestValidate covers TSL section 2.1 (test-spec/unit/transaction.tsl.md): 16 frames.
+// A valid day, used by the frames that are not about the date
+const testDate = "2026-03-15"
+
+// TestValidate covers TSL section 2.1 (test-spec/unit/transaction.tsl.md): 23 frames.
 func TestValidate(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -22,89 +26,126 @@ func TestValidate(t *testing.T) {
 		// --- [error]: 6 frames ---
 		{
 			name:    "A1 negative amount",
-			in:      entities.Input{Amount: -1250, Type: entities.Expense},
+			in:      entities.Input{Amount: -1250, Date: testDate, Type: entities.Expense},
 			wantErr: "amount must be greater than 0",
 		},
 		{
 			name:    "A2 zero amount",
-			in:      entities.Input{Amount: 0, Type: entities.Expense},
+			in:      entities.Input{Amount: 0, Date: testDate, Type: entities.Expense},
 			wantErr: "amount must be greater than 0",
 		},
 		{
 			name:    "Y3 empty type",
-			in:      entities.Input{Amount: 1250, Type: ""},
+			in:      entities.Input{Amount: 1250, Date: testDate, Type: ""},
 			wantErr: "type must be 'income' or 'expense'",
 		},
 		{
 			name:    "Y4 unknown type",
-			in:      entities.Input{Amount: 1250, Type: "transfer"},
+			in:      entities.Input{Amount: 1250, Date: testDate, Type: "transfer"},
 			wantErr: "type must be 'income' or 'expense'",
 		},
 		{
 			name:    "Y5 wrong case type",
-			in:      entities.Input{Amount: 1250, Type: "Income"},
+			in:      entities.Input{Amount: 1250, Date: testDate, Type: "Income"},
 			wantErr: "type must be 'income' or 'expense'",
 		},
 		{
 			name:    "N4 note 256 characters",
-			in:      entities.Input{Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 256)},
+			in:      entities.Input{Amount: 1250, Date: testDate, Type: entities.Expense, Note: strings.Repeat("a", 256)},
 			wantErr: "note must be at most 255 characters",
 		},
 
 		// --- normal: 4 frames ---
 		{
 			name: "normal: income with note",
-			in:   entities.Input{Amount: 1250, Type: entities.Income, Note: "monthly"},
-			want: entities.Input{Amount: 1250, Type: entities.Income, Note: "monthly"},
+			in:   entities.Input{Amount: 1250, Date: testDate, Type: entities.Income, Note: "monthly"},
+			want: entities.Input{Amount: 1250, Date: testDate, Type: entities.Income, Note: "monthly"},
 		},
 		{
 			name: "normal: income without note",
-			in:   entities.Input{Amount: 1250, Type: entities.Income},
-			want: entities.Input{Amount: 1250, Type: entities.Income},
+			in:   entities.Input{Amount: 1250, Date: testDate, Type: entities.Income},
+			want: entities.Input{Amount: 1250, Date: testDate, Type: entities.Income},
 		},
 		{
 			name: "normal: expense with note",
-			in:   entities.Input{Amount: 1250, Type: entities.Expense, Note: "with friends"},
-			want: entities.Input{Amount: 1250, Type: entities.Expense, Note: "with friends"},
+			in:   entities.Input{Amount: 1250, Date: testDate, Type: entities.Expense, Note: "with friends"},
+			want: entities.Input{Amount: 1250, Date: testDate, Type: entities.Expense, Note: "with friends"},
 		},
 		{
 			name: "normal: expense without note",
-			in:   entities.Input{Amount: 1250, Type: entities.Expense},
-			want: entities.Input{Amount: 1250, Type: entities.Expense},
+			in:   entities.Input{Amount: 1250, Date: testDate, Type: entities.Expense},
+			want: entities.Input{Amount: 1250, Date: testDate, Type: entities.Expense},
 		},
 
 		// --- [single]: 4 frames ---
 		{
 			name: "A3 smallest amount (1)",
-			in:   entities.Input{Amount: 1, Type: entities.Expense},
-			want: entities.Input{Amount: 1, Type: entities.Expense},
+			in:   entities.Input{Amount: 1, Date: testDate, Type: entities.Expense},
+			want: entities.Input{Amount: 1, Date: testDate, Type: entities.Expense},
 		},
 		{
 			name: "A5 largest amount (max int64)",
-			in:   entities.Input{Amount: math.MaxInt64, Type: entities.Expense},
-			want: entities.Input{Amount: math.MaxInt64, Type: entities.Expense},
+			in:   entities.Input{Amount: math.MaxInt64, Date: testDate, Type: entities.Expense},
+			want: entities.Input{Amount: math.MaxInt64, Date: testDate, Type: entities.Expense},
 		},
 		{
 			name: "N3 note exactly 255 characters",
-			in:   entities.Input{Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 255)},
-			want: entities.Input{Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 255)},
+			in:   entities.Input{Amount: 1250, Date: testDate, Type: entities.Expense, Note: strings.Repeat("a", 255)},
+			want: entities.Input{Amount: 1250, Date: testDate, Type: entities.Expense, Note: strings.Repeat("a", 255)},
 		},
 		{
 			name: "N5 note 255 characters with spaces around is trimmed and accepted",
-			in:   entities.Input{Amount: 1250, Type: entities.Expense, Note: "  " + strings.Repeat("a", 255) + "  "},
-			want: entities.Input{Amount: 1250, Type: entities.Expense, Note: strings.Repeat("a", 255)},
+			in:   entities.Input{Amount: 1250, Date: testDate, Type: entities.Expense, Note: "  " + strings.Repeat("a", 255) + "  "},
+			want: entities.Input{Amount: 1250, Date: testDate, Type: entities.Expense, Note: strings.Repeat("a", 255)},
 		},
 
 		// --- [single][error]: 2 frames, several problems at once ---
 		{
 			name:    "X2 amount 0 + type unknown + note 256",
-			in:      entities.Input{Amount: 0, Type: "transfer", Note: strings.Repeat("a", 256)},
+			in:      entities.Input{Amount: 0, Date: testDate, Type: "transfer", Note: strings.Repeat("a", 256)},
 			wantErr: "amount must be greater than 0",
 		},
 		{
 			name:    "X3 type unknown + note 256",
-			in:      entities.Input{Amount: 1250, Type: "transfer", Note: strings.Repeat("a", 256)},
+			in:      entities.Input{Amount: 1250, Date: testDate, Type: "transfer", Note: strings.Repeat("a", 256)},
 			wantErr: "type must be 'income' or 'expense'",
+		},
+
+		// --- date: 7 new frames ---
+		{
+			name:    "D2 empty date",
+			in:      entities.Input{Amount: 1250, Type: entities.Expense, Date: ""},
+			wantErr: "date is required",
+		},
+		{
+			name:    "D3 date with only spaces",
+			in:      entities.Input{Amount: 1250, Type: entities.Expense, Date: "   "},
+			wantErr: "date is required",
+		},
+		{
+			name:    "D4 date with the wrong shape",
+			in:      entities.Input{Amount: 1250, Type: entities.Expense, Date: "2026-1-5"},
+			wantErr: "date must be a real day in the form YYYY-MM-DD",
+		},
+		{
+			name:    "D5 date that is not a real day",
+			in:      entities.Input{Amount: 1250, Type: entities.Expense, Date: "2026-02-30"},
+			wantErr: "date must be a real day in the form YYYY-MM-DD",
+		},
+		{
+			name: "D6 leap day",
+			in:   entities.Input{Amount: 1250, Type: entities.Expense, Date: "2024-02-29"},
+			want: entities.Input{Amount: 1250, Type: entities.Expense, Date: "2024-02-29"},
+		},
+		{
+			name: "D7 date with spaces around is trimmed and accepted",
+			in:   entities.Input{Amount: 1250, Type: entities.Expense, Date: "  2026-03-15  "},
+			want: entities.Input{Amount: 1250, Type: entities.Expense, Date: "2026-03-15"},
+		},
+		{
+			name:    "X4 date wrong + note 256",
+			in:      entities.Input{Amount: 1250, Type: entities.Expense, Date: "2026-02-30", Note: strings.Repeat("a", 256)},
+			wantErr: "date must be a real day in the form YYYY-MM-DD",
 		},
 	}
 	for _, tc := range tests {
@@ -134,7 +175,7 @@ func TestValidate(t *testing.T) {
 
 // A valid input that uses the given category id
 func validInput(categoryID int64) entities.Input {
-	return entities.Input{Amount: 1250, Type: entities.Expense, CategoryID: categoryID}
+	return entities.Input{Amount: 1250, Type: entities.Expense, Date: testDate, CategoryID: categoryID}
 }
 
 // A category lookup that finds an active expense category with this id (accepts validInput(id))
@@ -451,7 +492,7 @@ func TestCheckCategory(t *testing.T) {
 	}
 }
 
-// TestList: 8 frames
+// TestList: 33 frames
 func TestList_PassesFilterAndReturnsItems(t *testing.T) {
 	salary := entities.Transaction{ID: 1, Amount: 5000, Type: entities.Income}
 	lunch := entities.Transaction{ID: 2, Amount: 1250, Type: entities.Expense}
@@ -477,11 +518,11 @@ func TestList_PassesFilterAndReturnsItems(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if !slices.Equal(got, tc.repoItems) {
-				t.Errorf("got %+v, want %+v", got, tc.repoItems)
+			if !slices.Equal(got.Items, tc.repoItems) {
+				t.Errorf("got %+v, want %+v", got.Items, tc.repoItems)
 			}
-			if repo.gotFilter != tc.filter {
-				t.Errorf("repository got filter %+v, want %+v", repo.gotFilter, tc.filter)
+			if want := withDefaults(tc.filter); repo.gotFilter != want {
+				t.Errorf("repository got filter %+v, want %+v", repo.gotFilter, want)
 			}
 			if repo.gotUserID != 7 {
 				t.Errorf("repository got userID %d, want 7", repo.gotUserID)
@@ -499,8 +540,11 @@ func TestList_ReturnEmpyListWhenRepoEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(got) != 0 {
-		t.Errorf("got %d items, want 0", len(got))
+	if got.Items == nil || len(got.Items) != 0 {
+		t.Errorf("items = %#v, want an empty list that is not nil", got.Items)
+	}
+	if got.Total != 0 || got.TotalPages != 0 || !got.IsFirst || !got.IsLast {
+		t.Errorf("got %+v, want total 0, total_pages 0, first and last", got)
 	}
 }
 
@@ -514,8 +558,8 @@ func TestList_RepoErrorIsReturned(t *testing.T) {
 	if !errors.Is(err, mockError) {
 		t.Fatalf("error = %v, want %v", err, mockError)
 	}
-	if got != nil {
-		t.Errorf("got %+v, want nil", got)
+	if got.Items != nil || got.Total != 0 {
+		t.Errorf("got %+v, want an empty page", got)
 	}
 }
 
@@ -544,6 +588,126 @@ func TestList_InvalidFilterDoesNotCallRepo(t *testing.T) {
 			}
 			if repo.calls != 0 {
 				t.Errorf("repository was called %d times, want 0", repo.calls)
+			}
+		})
+	}
+}
+
+// The filter as the repository must receive it: the defaults (size 20, sort date, order desc) filled in.
+func withDefaults(f entities.ListFilter) entities.ListFilter {
+	f.Size, f.Sort, f.Order = 20, entities.SortByDate, entities.Desc
+	return f
+}
+
+// Frames G, Z, S, O, D, W that are valid: the repository receives the filter after the defaults and the trimming.
+func TestList_NormalisesFilter(t *testing.T) {
+	long := strings.Repeat("a", 100)
+	tests := []struct {
+		name   string
+		filter entities.ListFilter
+		want   entities.ListFilter // what the repository must receive
+	}{
+		{name: "G2 page 2", filter: entities.ListFilter{Page: 2}, want: entities.ListFilter{Page: 2, Size: 20, Sort: "date", Order: "desc"}},
+		{name: "G3 largest page", filter: entities.ListFilter{Page: 1_000_000}, want: entities.ListFilter{Page: 1_000_000, Size: 20, Sort: "date", Order: "desc"}},
+		{name: "Z2 size 50", filter: entities.ListFilter{Size: 50}, want: entities.ListFilter{Size: 50, Sort: "date", Order: "desc"}},
+		{name: "Z3 smallest size", filter: entities.ListFilter{Size: 1}, want: entities.ListFilter{Size: 1, Sort: "date", Order: "desc"}},
+		{name: "Z4 largest size", filter: entities.ListFilter{Size: 100}, want: entities.ListFilter{Size: 100, Sort: "date", Order: "desc"}},
+		{name: "S2 sort by amount", filter: entities.ListFilter{Sort: entities.SortByAmount}, want: entities.ListFilter{Size: 20, Sort: "amount", Order: "desc"}},
+		{name: "O2 order asc", filter: entities.ListFilter{Order: entities.Asc}, want: entities.ListFilter{Size: 20, Sort: "date", Order: "asc"}},
+		{name: "D2 only from", filter: entities.ListFilter{From: "2026-01-01"}, want: entities.ListFilter{From: "2026-01-01", Size: 20, Sort: "date", Order: "desc"}},
+		{name: "D3 only to", filter: entities.ListFilter{To: "2026-01-31"}, want: entities.ListFilter{To: "2026-01-31", Size: 20, Sort: "date", Order: "desc"}},
+		{name: "D4 from and to are the same day", filter: entities.ListFilter{From: "2026-01-15", To: "2026-01-15"}, want: entities.ListFilter{From: "2026-01-15", To: "2026-01-15", Size: 20, Sort: "date", Order: "desc"}},
+		{name: "W2 keyword is trimmed", filter: entities.ListFilter{Keyword: "  taxi  "}, want: entities.ListFilter{Keyword: "taxi", Size: 20, Sort: "date", Order: "desc"}},
+		{name: "W3 keyword with only spaces", filter: entities.ListFilter{Keyword: "   "}, want: withDefaults(entities.ListFilter{})},
+		{name: "W4 keyword of 100 characters", filter: entities.ListFilter{Keyword: long}, want: entities.ListFilter{Keyword: long, Size: 20, Sort: "date", Order: "desc"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{}
+			svc := NewTransactionService(repo, &fakeCategoryGetter{})
+
+			_, err := svc.List(context.Background(), 7, tc.filter)
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if repo.gotFilter != tc.want {
+				t.Errorf("repository got filter %+v, want %+v", repo.gotFilter, tc.want)
+			}
+		})
+	}
+}
+
+// Frames G, Z, S, O, D, W that are errors: a ValidationError, and the repository is not called.
+func TestList_RejectsBadFilter(t *testing.T) {
+	tests := []struct {
+		name    string
+		filter  entities.ListFilter
+		wantErr string
+	}{
+		{name: "G4 page -1", filter: entities.ListFilter{Page: -1}, wantErr: "page must be between 0 and 1000000"},
+		{name: "G5 page too large", filter: entities.ListFilter{Page: 1_000_001}, wantErr: "page must be between 0 and 1000000"},
+		{name: "Z5 size -1", filter: entities.ListFilter{Size: -1}, wantErr: "size must be between 1 and 100"},
+		{name: "Z6 size 101", filter: entities.ListFilter{Size: 101}, wantErr: "size must be between 1 and 100"},
+		{name: "S3 unknown sort", filter: entities.ListFilter{Sort: "name"}, wantErr: "sort must be 'date' or 'amount'"},
+		{name: "O3 unknown order", filter: entities.ListFilter{Order: "up"}, wantErr: "order must be 'asc' or 'desc'"},
+		{name: "D5 from is not a day", filter: entities.ListFilter{From: "2026-1-5"}, wantErr: "from must be a real day in the form YYYY-MM-DD"},
+		{name: "D6 to is not a real day", filter: entities.ListFilter{To: "2026-02-30"}, wantErr: "to must be a real day in the form YYYY-MM-DD"},
+		{name: "D7 from later than to", filter: entities.ListFilter{From: "2026-02-01", To: "2026-01-31"}, wantErr: "from must not be after to"},
+		{name: "W5 keyword of 101 characters", filter: entities.ListFilter{Keyword: strings.Repeat("a", 101)}, wantErr: "keyword must be at most 100 characters"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{}
+			svc := NewTransactionService(repo, &fakeCategoryGetter{})
+
+			_, err := svc.List(context.Background(), 7, tc.filter)
+
+			var ve *entities.ValidationError
+			if !errors.As(err, &ve) {
+				t.Fatalf("expected a ValidationError, received %v", err)
+			}
+			if ve.Message != tc.wantErr {
+				t.Errorf("error message = %q, want %q", ve.Message, tc.wantErr)
+			}
+			if repo.calls != 0 {
+				t.Errorf("repository was called %d times, want 0", repo.calls)
+			}
+		})
+	}
+}
+
+// Frames V: the page numbers built from the repository's total.
+func TestList_BuildsPageNumbers(t *testing.T) {
+	item := entities.Transaction{ID: 1}
+	tests := []struct {
+		name                string
+		page, total         int
+		wantPages           int
+		wantFirst, wantLast bool
+	}{
+		{name: "V1 one page only", page: 0, total: 2, wantPages: 1, wantFirst: true, wantLast: true},
+		{name: "V2 a page in the middle", page: 1, total: 45, wantPages: 3, wantFirst: false, wantLast: false},
+		{name: "V3 the last page", page: 2, total: 45, wantPages: 3, wantFirst: false, wantLast: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{txs: []entities.Transaction{item}, total: tc.total}
+			svc := NewTransactionService(repo, &fakeCategoryGetter{})
+
+			got, err := svc.List(context.Background(), 7, entities.ListFilter{Page: tc.page})
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got.Page != tc.page || got.Size != 20 || got.Total != tc.total {
+				t.Errorf("page %d, size %d, total %d; want %d, 20, %d", got.Page, got.Size, got.Total, tc.page, tc.total)
+			}
+			if got.TotalPages != tc.wantPages || got.IsFirst != tc.wantFirst || got.IsLast != tc.wantLast {
+				t.Errorf("total_pages %d, first %v, last %v; want %d, %v, %v", got.TotalPages, got.IsFirst, got.IsLast, tc.wantPages, tc.wantFirst, tc.wantLast)
 			}
 		})
 	}
@@ -635,7 +799,7 @@ func TestDelete_RepoErrorIsReturned(t *testing.T) {
 	}
 }
 
-// TestSummary: 8 frames
+// TestSummary: 13 frames (the first 8 are here; the others are in the tests below)
 func TestSummary_CalculatesBalance(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -662,13 +826,13 @@ func TestSummary_CalculatesBalance(t *testing.T) {
 			}}
 			svc := NewTransactionService(repo, &fakeCategoryGetter{})
 
-			got, err := svc.Summary(context.Background(), 7)
+			got, err := svc.Summary(context.Background(), 7, entities.SummaryFilter{})
 
 			want := entities.Summary{TotalIncome: tc.income, TotalExpense: tc.expense, Balance: tc.wantBalance}
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if got != want {
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("got %+v, want %+v", got, want)
 			}
 			if repo.gotUserID != 7 {
@@ -683,13 +847,69 @@ func TestSummary_RepoErrorIsReturned(t *testing.T) {
 	repo := &fakeTransactionRepo{err: mockError}
 	svc := NewTransactionService(repo, &fakeCategoryGetter{})
 
-	got, err := svc.Summary(context.Background(), 7)
+	got, err := svc.Summary(context.Background(), 7, entities.SummaryFilter{})
 
 	if !errors.Is(err, mockError) {
 		t.Fatalf("error = %v, want %v", err, mockError)
 	}
 	emptySummary := entities.Summary{}
-	if got != emptySummary {
+	if !reflect.DeepEqual(got, emptySummary) {
 		t.Errorf("got %+v, want an empty summary", got)
+	}
+}
+
+// Frames M2 and C2: the date range goes to the repository unchanged, and the category rows come back as they are.
+func TestSummary_PassesFilterAndReturnsCategoryRows(t *testing.T) {
+	rows := []entities.CategoryTotal{
+		{ID: 20, Name: "Salary", Type: entities.Income, Total: 5000, Count: 1},
+		{ID: 3, Name: "Groceries", Type: entities.Expense, Total: 1250, Count: 2},
+	}
+	repo := &fakeTransactionRepo{summary: entities.Summary{TotalIncome: 5000, TotalExpense: 1250, ByCategory: rows}}
+	svc := NewTransactionService(repo, &fakeCategoryGetter{})
+	filter := entities.SummaryFilter{From: "2026-01-01", To: "2026-01-31"}
+
+	got, err := svc.Summary(context.Background(), 7, filter)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if repo.gotSummaryFilter != filter {
+		t.Errorf("repository got filter %+v, want %+v", repo.gotSummaryFilter, filter)
+	}
+	if !reflect.DeepEqual(got.ByCategory, rows) {
+		t.Errorf("by_category = %+v, want %+v", got.ByCategory, rows)
+	}
+}
+
+// Frames M3, M4, M5: a bad date range is a ValidationError and the repository is not called.
+func TestSummary_RejectsBadDateRange(t *testing.T) {
+	tests := []struct {
+		name    string
+		filter  entities.SummaryFilter
+		wantErr string
+	}{
+		{name: "M3 from is not a day", filter: entities.SummaryFilter{From: "2026-1-5"}, wantErr: "from must be a real day in the form YYYY-MM-DD"},
+		{name: "M4 to is not a real day", filter: entities.SummaryFilter{To: "2026-02-30"}, wantErr: "to must be a real day in the form YYYY-MM-DD"},
+		{name: "M5 from later than to", filter: entities.SummaryFilter{From: "2026-02-01", To: "2026-01-31"}, wantErr: "from must not be after to"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{}
+			svc := NewTransactionService(repo, &fakeCategoryGetter{})
+
+			_, err := svc.Summary(context.Background(), 7, tc.filter)
+
+			var ve *entities.ValidationError
+			if !errors.As(err, &ve) {
+				t.Fatalf("expected a ValidationError, received %v", err)
+			}
+			if ve.Message != tc.wantErr {
+				t.Errorf("error message = %q, want %q", ve.Message, tc.wantErr)
+			}
+			if repo.calls != 0 {
+				t.Errorf("repository was called %d times, want 0", repo.calls)
+			}
+		})
 	}
 }

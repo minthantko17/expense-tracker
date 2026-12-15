@@ -24,6 +24,7 @@ Every frame also checks the same things (the "oracle"), so they are not repeated
 - the repository received the same `userID` (and `id`) that the caller gave
 - the repository was called **only if** the input was valid
 - when the category lookup is called, it received the same `userID` and the `category_id` of the input
+- for `List` and `Summary`: when the input is rejected, the repository was **not** called
 
 ---
 
@@ -36,10 +37,13 @@ Plain rules. "Error" means a returned error value.
 Cleans up and checks one transaction's input. Checks run in the order below. The **first** problem found is returned, the rest are ignored.
 
 1. Remove spaces at the start and end of `note`.
+   Also remove spaces at the start and end of `date`.
 2. If `amount` is 0 or less: error `amount must be greater than 0`. (Amount is in cents.)
 3. If `type` is not exactly `income` or `expense`: error `type must be 'income' or 'expense'`. (`Income` is not accepted.)
-4. If `note` is longer than 255 characters: error `note must be at most 255 characters`. (`note` may be empty.)
-5. Otherwise: return the cleaned input (trimmed note).
+4. If `date` is empty (after trimming): error `date is required`.
+5. If `date` is not a real calendar day written as `YYYY-MM-DD` (for example `2026-1-5` or `2026-02-30`): error `date must be a real day in the form YYYY-MM-DD`. (`2024-02-29` is real, a leap day.)
+6. If `note` is longer than 255 characters: error `note must be at most 255 characters`. (`note` may be empty.)
+7. Otherwise: return the cleaned input (trimmed note and date).
 
 All errors above are `*entities.ValidationError`. `validate` does **not** look at `category_id`: that is `checkCategory`'s job.
 
@@ -73,12 +77,24 @@ The type rule (3) comes before the archived rule (4).
 
 ### List(userID, filter)
 
-1. If `filter.Type` is empty: no type filter, return all of the user's transactions.
-2. If `filter.Type` is `income` or `expense`: return only that type.
-3. If `filter.Type` is anything else: error `type must be 'income' or 'expense'`. The repository is not called.
-4. `filter.CategoryID` is passed to the repository unchanged. The service does not check it (the gateway rejects ids that are not positive, and an unknown id simply matches nothing).
-5. Return the repository's list as it is (same items, same order). An empty list is not an error.
-6. If the repository fails, return its error unchanged.
+Returns one **page** of the user's transactions. Checks run in the order below, the **first** problem found is returned and the repository is not called.
+
+1. If `filter.Type` is anything other than empty, `income` or `expense`: error `type must be 'income' or 'expense'`.
+2. Date range (`filter.From`, `filter.To`, both optional, both ends included):
+   - a value that is not a real day written as `YYYY-MM-DD`: error `from must be a real day in the form YYYY-MM-DD` (or `to must be ...`);
+   - `from` later than `to`: error `from must not be after to`. (The same day for both is allowed.)
+3. Remove spaces at the start and end of `filter.Keyword`. If it is longer than 100 characters: error `keyword must be at most 100 characters`. A keyword that is only spaces becomes empty, which means no search.
+4. Defaults: `size` 0 becomes 20, an empty `sort` becomes `date`, an empty `order` becomes `desc`.
+5. Paging and sorting values:
+   - `page` must be between 0 and 1,000,000: error `page must be between 0 and 1000000`;
+   - `size` must be between 1 and 100: error `size must be between 1 and 100`;
+   - `sort` must be `date` or `amount`: error `sort must be 'date' or 'amount'`;
+   - `order` must be `asc` or `desc`: error `order must be 'asc' or 'desc'`.
+6. The repository receives the **normalised** filter (trimmed keyword, defaults filled in, the rest unchanged, including `CategoryID`). The service does not check `CategoryID` (the gateway rejects ids that are not positive, and an unknown id simply matches nothing).
+7. The repository returns the items of the page and `total` (all the rows that match). The service returns them as a page: same items in the same order, `page` and `size` as used, `total`, `total_pages` (rounded up, 0 when there is no row), `is_first` (page is 0) and `is_last` (no page after this one). An empty list is not an error and `items` is `[]`, never null.
+8. If the repository fails, return its error unchanged (and an empty page).
+
+All the errors above are `*entities.ValidationError`.
 
 ### GetByID(userID, id)
 
@@ -90,15 +106,19 @@ The type rule (3) comes before the archived rule (4).
 1. Ask the repository to delete transaction `id` of `userID`. Return no error if it worked.
 2. If not found or any other failure, return the repository's error unchanged.
 
-### Summary(userID)
+### Summary(userID, filter)
 
-1. Get `TotalIncome` and `TotalExpense` for `userID` from the repository.
-2. Set `Balance = TotalIncome - TotalExpense`. The service always calculates this itself and ignores any balance the repository sent. Balance can be negative.
-3. If the repository fails, return its error unchanged (and an empty summary).
+1. Check the date range of the filter with the same rules as the list (step 2 of `List`): a bad `from` or `to`, or `from` later than `to`, is a `ValidationError` and the repository is not called.
+2. Get `TotalIncome`, `TotalExpense` and `ByCategory` for `userID` and the filter from the repository. The filter is passed unchanged.
+3. Set `Balance = TotalIncome - TotalExpense`. The service always calculates this itself and ignores any balance the repository sent. Balance can be negative.
+4. `ByCategory` is returned as the repository gave it (same rows, same order).
+5. If the repository fails, return its error unchanged (and an empty summary).
 
 ### Not this service's job (do not test here)
 
 - "Another user's row is not found": the repository's `WHERE user_id=?` (integration test).
+- The SQL itself: filtering by date, keyword (case, `%` and `_` as normal characters, category name), sorting, `LIMIT/OFFSET`, `COUNT` and the per-category sums (repository integration test).
+- Building the page numbers from `total` (`total_pages`, `is_first`, `is_last`) is `entities.NewPage`: it has its own spec, `page.tsl.md`. Here only a few frames check that `List` uses it.
 - "Another user's category looks like not found": the category repository's visibility rule (integration test).
 - Turning errors into HTTP status codes (for example `ErrCategoryArchived` -> 409): the gateway's `writeError` (handler test).
 - Reading `userID` from the token: the auth middleware.
@@ -126,6 +146,16 @@ Parameter: Type
     Y4  unknown, e.g. "transfer"              [error]  -> same
     Y5  wrong case, "Income"                  [error]  -> same
 
+Parameter: Date
+  Category: Date value (after removing end spaces)
+    D1  typical, e.g. "2026-03-15"
+    D2  empty string                          [error]  -> "date is required"
+    D3  only spaces                           [error]  -> "date is required"  (spaces are removed first)
+    D4  wrong shape, e.g. "2026-1-5"          [error]  -> "date must be a real day in the form YYYY-MM-DD"
+    D5  not a real day, e.g. "2026-02-30"     [error]  -> same
+    D6  leap day "2024-02-29"                 [single]
+    D7  valid with spaces around              [single]  (the repository must get the trimmed date)
+
 Parameter: Note
   Category: Note length (after removing end spaces)
     N1  empty string
@@ -138,28 +168,29 @@ Parameter: Several problems at once (checks the order of the rules)
   Category: Combination
     X2  amount 0 + type unknown + note 256 characters  [single][error]  -> "amount must be greater than 0"
     X3  type unknown + note 256 characters             [single][error]  -> "type must be 'income' or 'expense'"
+    X4  date wrong + note 256 characters               [single][error]  -> "date must be a real day in the form YYYY-MM-DD"
 ```
 
 **Frames**
 
 | Kind | Frames | Count |
 |---|---|---|
-| Normal: A4 x {Y1, Y2} x {N1, N2} | 4 combinations | 4 |
-| `[single]` | A3, A5, N3, N5 | 4 |
-| `[error]` (one each) | A1, A2, Y3, Y4, Y5, N4 | 6 |
-| `[single][error]` | X2, X3 | 2 |
-| **Total** | | **16** |
+| Normal: A4 x {Y1, Y2} x D1 x {N1, N2} | 4 combinations | 4 |
+| `[single]` | A3, A5, D6, D7, N3, N5 | 6 |
+| `[error]` (one each) | A1, A2, Y3, Y4, Y5, D2, D3, D4, D5, N4 | 10 |
+| `[single][error]` | X2, X3, X4 | 3 |
+| **Total** | | **23** |
 
-Without `[single]` and `[error]` the full product would be 5 x 5 x 5 = 125 frames.
+Without `[single]` and `[error]` the full product would be 5 x 5 x 7 x 5 = 875 frames.
 
-(The frame ids are not renumbered after the title was removed, so the ids of the tests stay the same. There is no `T` series and no `X1` any more.)
+(The frame ids are not renumbered after the title was removed, so the ids of the tests stay the same. There is no `T` series and no `X1` any more. The `date` frames are new: D1 to D7 and X4.)
 
 ### 2.2 Create
 
 ```
 Parameter: Input
   Category: Input state
-    I1  valid                                 (use a Validate frame, e.g. A4/Y1/N2, with a category_id)
+    I1  valid                                 (use a Validate frame, e.g. A4/Y1/D1/N2, with a category_id)
     I2  valid, with spaces around the note    [single]  (repository must get the trimmed note)
     I3  invalid, e.g. amount 0                [error]   -> ValidationError, category lookup and repository not called
         (all the detailed invalid cases are covered in 2.1)
@@ -230,8 +261,10 @@ Extra checks: `checkCategory` receives the **current** transaction's category id
 
 ### 2.4 List
 
+Every frame uses the typical value of the categories it does not mention: no category, no dates, no keyword, `page` 0, `size` 0 (default), `sort` and `order` empty (defaults).
+
 ```
-Parameter: Filter
+Parameter: Filter type
   Category: Filter type
     F1  empty (no filter)                     [property validFilter]
     F2  income                                [property validFilter]
@@ -240,23 +273,86 @@ Parameter: Filter
     F5  wrong case, "Income"                  [error]   -> same
     F6  no type, but a category id (e.g. 5)   [single]  (the repository must receive category id 5)
 
+Parameter: Page number
+  Category: Page
+    G1  0 (the default)
+    G2  2                                     [single]  (passed to the repository unchanged)
+    G3  1,000,000 (largest allowed)           [single]
+    G4  -1                                    [error]   -> "page must be between 0 and 1000000"
+    G5  1,000,001                             [error]   -> same
+
+Parameter: Page size
+  Category: Size
+    Z1  0 (not given)                         (the repository must receive 20)
+    Z2  50                                    [single]  (passed unchanged)
+    Z3  1 (smallest allowed)                  [single]
+    Z4  100 (largest allowed)                 [single]
+    Z5  -1                                    [error]   -> "size must be between 1 and 100"
+    Z6  101                                   [error]   -> same
+
+Parameter: Sorting
+  Category: Sort
+    S1  empty                                 (the repository must receive "date")
+    S2  amount                                [single]
+    S3  unknown, e.g. "name"                  [error]   -> "sort must be 'date' or 'amount'"
+  Category: Order
+    O1  empty                                 (the repository must receive "desc")
+    O2  asc                                   [single]
+    O3  unknown, e.g. "up"                    [error]   -> "order must be 'asc' or 'desc'"
+
+Parameter: Date range
+  Category: From and to
+    D1  none
+    D2  only from                             [single]  (passed unchanged)
+    D3  only to                               [single]
+    D4  from and to are the same day          [single]  (allowed)
+    D5  from is not a day, e.g. "2026-1-5"    [error]   -> "from must be a real day in the form YYYY-MM-DD"
+    D6  to is not a real day, "2026-02-30"    [error]   -> "to must be a real day in the form YYYY-MM-DD"
+    D7  from later than to                    [error]   -> "from must not be after to"
+
+Parameter: Keyword
+  Category: Keyword
+    W1  none
+    W2  "  taxi  " (spaces around)            [single]  (the repository must receive "taxi")
+    W3  only spaces                           [single]  (the repository must receive "", no search)
+    W4  exactly 100 characters                [single]
+    W5  101 characters                        [error]   -> "keyword must be at most 100 characters"
+
 Environment: Repository
   Category: Repository result
-    R1  returns 2 items                       [if validFilter]  (same items, same order)
-    R2  returns an empty list                 [single]          (no error, 0 items)
-    R3  fails with an error, e.g. errBoom     [error]           -> same error returned
+    R1  returns 2 items, total 2              [if validFilter]  (same items, same order)
+    R2  returns an empty list, total 0        [single]          (no error, items [] and not null)
+    R3  fails with an error, e.g. errBoom     [error]           -> same error returned, empty page
+
+  Category: Page numbers in the result
+    V1  one page only (page 0, size 20, total 2)
+    V2  a page in the middle (page 1, size 20, total 45)   [single]  -> total_pages 3, not first, not last
+    V3  the last page (page 2, size 20, total 45)          [single]  -> total_pages 3, not first, is last
 ```
+
+Oracle (besides the common one): the repository received the filter **after** the defaults and the trimming. The page returned has the same `page` and `size`, and the `total` of the repository.
 
 | Frames | Count |
 |---|---|
-| {F1, F2, F3} x R1 | 3 |
+| {F1, F2, F3} x R1 x V1 (normal; also checks the defaults Z1, S1, O1, G1) | 3 |
 | F6 `[single]` | 1 |
-| R2 `[single]` | 1 |
+| R2 `[single]` (total 0: total_pages 0, first and last) | 1 |
 | R3 `[error]` | 1 |
 | F4, F5 `[error]` | 2 |
-| **Total** | **8** |
+| G2, G3 `[single]` | 2 |
+| G4, G5 `[error]` | 2 |
+| Z2, Z3, Z4 `[single]` | 3 |
+| Z5, Z6 `[error]` | 2 |
+| S2, O2 `[single]` | 2 |
+| S3, O3 `[error]` | 2 |
+| D2, D3, D4 `[single]` | 3 |
+| D5, D6, D7 `[error]` | 3 |
+| W2, W3, W4 `[single]` | 3 |
+| W5 `[error]` | 1 |
+| V2, V3 `[single]` | 2 |
+| **Total** | **33** |
 
-The oracle also checks that the repository received the same filter (type and category id) that was given.
+Without `[single]` and `[error]` the full product would be far too large (6 x 5 x 6 x 3 x 3 x 7 x 5 x ... frames), which is why each special value is tested once.
 
 ### 2.5 GetByID
 
@@ -303,6 +399,18 @@ Environment: Repository
   Category: Balance field sent by the repository
     B1  not filled (0)
     B2  a wrong number, e.g. 999              [single]  -> must be ignored, Balance = income - expense
+
+  Category: By-category rows from the repository
+    C1  none
+    C2  two rows                              [single]  -> returned in the same order
+
+Parameter: Filter
+  Category: Date range (the same rules as List 2.4)
+    M1  none
+    M2  from and to given                     [single]  (the repository must receive them unchanged)
+    M3  from is not a day, e.g. "2026-1-5"    [error]   -> "from must be a real day in the form YYYY-MM-DD", repository not called
+    M4  to is not a real day, "2026-02-30"    [error]   -> "to must be a real day in the form YYYY-MM-DD"
+    M5  from later than to                    [error]   -> "from must not be after to"
 ```
 
 | Frames | Count |
@@ -311,9 +419,12 @@ Environment: Repository
 | I2 x {E1, E2, E3, E4} | 4 |
 | B2 `[single]` | 1 |
 | R2 `[error]` | 1 |
-| **Total** | **8** |
+| C2 `[single]` | 1 |
+| M2 `[single]` | 1 |
+| M3, M4, M5 `[error]` | 3 |
+| **Total** | **13** |
 
-(R1 and B1 are combined into every normal frame. E2 and E3 are not combined with I1 because of `[if incomePositive]`.)
+(R1, B1, C1 and M1 are combined into every normal frame. E2 and E3 are not combined with I1 because of `[if incomePositive]`.)
 
 ### 2.8 checkCategory (the detailed one: all category rules are tested here)
 
@@ -367,12 +478,12 @@ Not tested on purpose (same code path as a frame above): negative ids, other loo
 
 | Method | Frames |
 |---|---|
-| validate | 16 |
+| validate | 23 |
 | checkCategory | 6 |
 | Create | 5 |
 | Update | 7 |
-| List | 8 |
+| List | 33 |
 | GetByID | 3 |
 | Delete | 3 |
-| Summary | 8 |
-| **Total** | **56** |
+| Summary | 13 |
+| **Total** | **93** |
