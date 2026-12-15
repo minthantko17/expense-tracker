@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
+
 	"expense-tracker/internal/domain/entities"
 )
 
@@ -75,10 +77,20 @@ func (r *TransactionRepository) List(
 		where += ` AND t.date <= ?`
 		args = append(args, filter.To)
 	}
+	// Keyword
+	if filter.Keyword != "" {
+		where += ` AND (t.note LIKE ? OR c.name LIKE ?)`
+		pattern := likePattern(filter.Keyword)
+		args = append(args, pattern, pattern)
+	}
 
 	// total rows counts in db
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM transactions t`+where, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM transactions t JOIN categories c ON c.id = t.category_id`+where,
+		args...,
+	).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
@@ -188,4 +200,11 @@ func orderBy(f entities.ListFilter) string {
 	}
 
 	return "t.date " + dir + ", t.created_at DESC, t.id DESC"
+}
+
+// Turns user's keyword into LIKE pattern that finds it anywhere in the text.
+// In LIKE, % and _ are wildcards, so they are escaped (with \) to be searched as normal characters.
+func likePattern(keyword string) string {
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(keyword)
+	return "%" + escaped + "%"
 }

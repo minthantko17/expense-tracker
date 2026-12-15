@@ -35,11 +35,12 @@ func (g *Gateway) listTransactions(w http.ResponseWriter, r *http.Request) {
 	// filters
 	q := r.URL.Query()
 	filter := entities.ListFilter{
-		Type:  entities.Type(q.Get("type")), // like type casting
-		From:  q.Get("from"),
-		To:    q.Get("to"),
-		Sort:  entities.SortField(q.Get("sort")),
-		Order: entities.SortOrder(q.Get("order")),
+		Type:    entities.Type(q.Get("type")), // like type casting
+		From:    q.Get("from"),
+		To:      q.Get("to"),
+		Keyword: q.Get("keyword"),
+		Sort:    entities.SortField(q.Get("sort")),
+		Order:   entities.SortOrder(q.Get("order")),
 	}
 	if !optionalInt(w, q.Get("page"), "page", &filter.Page) || !optionalInt(w, q.Get("size"), "size", &filter.Size) {
 		return

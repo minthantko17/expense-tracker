@@ -179,6 +179,14 @@ paths:
             type: string
             format: date
             example: "2026-01-31"
+        - name: keyword
+          in: query
+          required: false
+          description: Search text. Returns transactions whose note or category name contains it (not case-sensitive; `%` and `_` are normal characters). Spaces at the start and end are ignored. At most 100 characters.
+          schema:
+            type: string
+            maxLength: 100
+            example: taxi
         - name: page
           in: query
           required: false

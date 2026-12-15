@@ -66,6 +66,7 @@ type ListFilter struct {
 	CategoryID int64  // 0 = no filter
 	From       string // YYYY-MM-DD, first day included. Empty = no limit
 	To         string // YYYY-MM-DD, last day included. Empty = no limit
+	Keyword    string // keyword to search
 
 	Page  int       // page start at 0
 	Size  int       // 0 = default size

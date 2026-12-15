@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	defaultPageSize = 20
-	maxPageSize     = 100
-	maxPage         = 1_000_000 // keeps page*size far from overflowing, and refuses absurd offsets
+	defaultPageSize  = 20
+	maxPageSize      = 100
+	maxPage          = 1_000_000 // keeps page*size far from overflowing, and refuses absurd offsets
+	maxKeywordLength = 100       // search keyword max length
 )
 
 type transactionRepository interface {
@@ -59,6 +60,11 @@ func (s *TransactionService) List(ctx context.Context, userID int64, filter enti
 	}
 
 	if err := checkDateRange(filter.From, filter.To); err != nil {
+		return entities.Page[entities.Transaction]{}, err
+	}
+
+	filter.Keyword = strings.TrimSpace(filter.Keyword)
+	if err := checkKeyword(filter.Keyword); err != nil {
 		return entities.Page[entities.Transaction]{}, err
 	}
 
@@ -172,6 +178,13 @@ func checkDateRange(from, to string) error {
 	}
 	if from != "" && to != "" && from > to {
 		return &entities.ValidationError{Message: "from must not be after to"}
+	}
+	return nil
+}
+
+func checkKeyword(keyword string) error {
+	if utf8.RuneCountInString(keyword) > maxKeywordLength {
+		return &entities.ValidationError{Message: fmt.Sprintf("keyword must be at most %d characters", maxKeywordLength)}
 	}
 	return nil
 }
