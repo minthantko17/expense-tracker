@@ -170,17 +170,44 @@ func (r *TransactionRepository) Delete(ctx context.Context, userID int64, id int
 	return nil
 }
 
-func (r *TransactionRepository) Summary(ctx context.Context, userID int64) (entities.Summary, error) {
-	var summary entities.Summary
-	err := r.db.QueryRowContext(
-		ctx,
-		`SELECT
-    CAST(COALESCE(SUM(CASE WHEN type = 'income'  THEN amount END), 0) AS SIGNED),
-		CAST(COALESCE(SUM(CASE WHEN type = 'expense' THEN amount END), 0) AS SIGNED)
-		FROM transactions WHERE user_id = ?`,
-		userID,
-	).Scan(&summary.TotalIncome, &summary.TotalExpense)
+// Includes user's transactions per category according tofilter
+func (r *TransactionRepository) Summary(ctx context.Context, userID int64, filter entities.SummaryFilter) (entities.Summary, error) {
+	query := `SELECT c.id, c.name, c.type, c.archived_at IS NOT NULL, CAST(SUM(t.amount) AS SIGNED),
+						COUNT(*)
+						FROM transactions t
+						JOIN categories c ON c.id = t.category_id
+						WHERE t.user_id = ?`
+	args := []any{userID}
+	if filter.From != "" {
+		query += ` AND t.date >= ?`
+		args = append(args, filter.From)
+	}
+	if filter.To != "" {
+		query += ` AND t.date <= ?`
+		args = append(args, filter.To)
+	}
+	query += ` GROUP BY c.id, c.name, c.type, c.archived_at ORDER BY SUM(t.amount) DESC, c.id`
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
+		return entities.Summary{}, err
+	}
+	defer rows.Close()
+
+	summary := entities.Summary{ByCategory: []entities.CategoryTotal{}} // [] for json
+	for rows.Next() {
+		var c entities.CategoryTotal
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.IsArchived, &c.Total, &c.Count); err != nil {
+			return entities.Summary{}, err
+		}
+		if c.Type == entities.Income {
+			summary.TotalIncome += c.Total
+		} else {
+			summary.TotalExpense += c.Total
+		}
+		summary.ByCategory = append(summary.ByCategory, c)
+	}
+	if err := rows.Err(); err != nil {
 		return entities.Summary{}, err
 	}
 	return summary, nil

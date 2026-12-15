@@ -17,7 +17,7 @@ type transactionService interface {
 	GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error)
 	Update(ctx context.Context, userID int64, id int64, in entities.Input) (entities.Transaction, error)
 	Delete(ctx context.Context, userID int64, id int64) error
-	Summary(ctx context.Context, userID int64) (entities.Summary, error)
+	Summary(ctx context.Context, userID int64, filter entities.SummaryFilter) (entities.Summary, error)
 }
 
 type categoryService interface {

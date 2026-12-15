@@ -37,6 +37,22 @@ type Summary struct {
 	TotalIncome  int64 `json:"total_income"`
 	TotalExpense int64 `json:"total_expense"`
 	Balance      int64 `json:"balance"`
+
+	ByCategory []CategoryTotal `json:"by_category"`
+}
+
+type CategoryTotal struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Type       Type   `json:"type"`
+	IsArchived bool   `json:"is_archived"`
+	Total      int64  `json:"total"` // sum of the amounts, in cents
+	Count      int    `json:"count"` // number of transactions
+}
+
+type SummaryFilter struct {
+	From string // YYYY-MM-DD.
+	To   string // YYYY-MM-DD.
 }
 
 type SortField string

@@ -23,7 +23,7 @@ type transactionRepository interface {
 	GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error)
 	Update(ctx context.Context, userID int64, id int64, in entities.Input) (entities.Transaction, error)
 	Delete(ctx context.Context, userID int64, id int64) error
-	Summary(ctx context.Context, userID int64) (entities.Summary, error)
+	Summary(ctx context.Context, userID int64, filter entities.SummaryFilter) (entities.Summary, error)
 }
 
 type categoryGetter interface {
@@ -106,8 +106,12 @@ func (s *TransactionService) Delete(ctx context.Context, userID int64, id int64)
 	return s.repo.Delete(ctx, userID, id)
 }
 
-func (s *TransactionService) Summary(ctx context.Context, userID int64) (entities.Summary, error) {
-	summary, err := s.repo.Summary(ctx, userID)
+func (s *TransactionService) Summary(ctx context.Context, userID int64, filter entities.SummaryFilter) (entities.Summary, error) {
+	if err := checkDateRange(filter.From, filter.To); err != nil {
+		return entities.Summary{}, err
+	}
+
+	summary, err := s.repo.Summary(ctx, userID, filter)
 	if err != nil {
 		return entities.Summary{}, err
 	}

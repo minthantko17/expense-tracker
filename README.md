@@ -112,7 +112,7 @@ Send the access token as `Authorization: Bearer <access_token>` on every route m
 | GET | `/transactions/{id}` | token | Get one transaction |
 | PUT | `/transactions/{id}` | token | Update a transaction |
 | DELETE | `/transactions/{id}` | token | Delete a transaction |
-| GET | `/transactions/summary` | token | Total income, total expense, balance |
+| GET | `/transactions/summary` | token | Total income, total expense, balance, and a breakdown per category (optional `?from=` and `?to=`) |
 | GET | `/categories` | token | List built-in and your own categories (`?type=`, `?include_archived=true`) |
 | POST | `/categories` | token | Create a custom category |
 | PATCH | `/categories/{id}` | token | Rename a custom category |

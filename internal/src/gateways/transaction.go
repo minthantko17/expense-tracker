@@ -130,7 +130,13 @@ func (g *Gateway) transactionSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	summary, err := g.transactionService.Summary(r.Context(), userID)
+	q := r.URL.Query()
+	filter := entities.SummaryFilter{
+		From: q.Get("from"),
+		To:   q.Get("to"),
+	}
+
+	summary, err := g.transactionService.Summary(r.Context(), userID, filter)
 	if err != nil {
 		writeError(w, err)
 		return

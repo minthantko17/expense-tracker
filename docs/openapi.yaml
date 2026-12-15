@@ -270,14 +270,33 @@ paths:
   /transactions/summary:
     get:
       tags: [transactions]
-      summary: Total income, total expense and balance
+      summary: Total income, total expense, balance and a breakdown per category
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: Only count transactions on or after this day (the day itself is included). Omit or leave empty for no limit.
+          schema:
+            type: string
+            format: date
+            example: "2026-01-01"
+        - name: to
+          in: query
+          required: false
+          description: Only count transactions on or before this day (the day itself is included). Must not be before `from`. Omit or leave empty for no limit.
+          schema:
+            type: string
+            format: date
+            example: "2026-01-31"
       responses:
         "200":
-          description: Totals in cents. Balance = income - expense (can be negative).
+          description: Totals in cents. Balance = income - expense (can be negative). `by_category` lists only the categories that have transactions in the range, largest total first.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Summary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -691,6 +710,36 @@ components:
           type: integer
           format: int64
           example: 446750
+        by_category:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryTotal"
+
+    CategoryTotal:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 2
+        name:
+          type: string
+          example: Groceries
+        type:
+          $ref: "#/components/schemas/TransactionType"
+        is_archived:
+          type: boolean
+          description: True if the category was archived (it still has transactions).
+          example: false
+        total:
+          type: integer
+          format: int64
+          description: Sum of the amounts in cents.
+          example: 3500
+        count:
+          type: integer
+          description: How many transactions.
+          example: 2
 
     Category:
       type: object
