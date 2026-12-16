@@ -62,7 +62,7 @@ func TestAPI_FullFlow(t *testing.T) { // W1
 	txID := decode[entities.Transaction](t, rec).ID
 	rec = do(t, h, http.MethodGet, "/transactions", pair.AccessToken, nil)
 	mustStatus("list", rec, http.StatusOK)
-	if got := decode[[]entities.Transaction](t, rec); len(got) != 1 {
+	if got := decode[entities.Page[entities.Transaction]](t, rec).Items; len(got) != 1 {
 		t.Fatalf("list has %d transactions, want 1", len(got))
 	}
 
@@ -84,7 +84,7 @@ func TestAPI_FullFlow(t *testing.T) { // W1
 	mustStatus("B updates A's transaction", do(t, h, http.MethodPut, idPath(txID), b, sampleTransactionInput()), http.StatusNotFound)
 	mustStatus("B deletes A's transaction", do(t, h, http.MethodDelete, idPath(txID), b, nil), http.StatusNotFound)
 	rec = do(t, h, http.MethodGet, "/transactions", b, nil)
-	if got := decode[[]entities.Transaction](t, rec); len(got) != 0 {
+	if got := decode[entities.Page[entities.Transaction]](t, rec).Items; len(got) != 0 {
 		t.Errorf("B sees %d transactions, want 0", len(got))
 	}
 	if n := countTransactions(t, 0); n != 1 {

@@ -203,7 +203,7 @@ func oneHourAgo() time.Time { return time.Now().UTC().Add(-time.Hour).Truncate(t
 // Normal baseline valid transaction input (an expense in the built-in "Other" category).
 // Fields can be changed as needed by tests.
 func sampleTransactionInput() entities.Input {
-	return entities.Input{Title: "Lunch", Amount: 1234, Type: entities.Expense, Note: "with team", CategoryID: otherExpenseID}
+	return entities.Input{Amount: 1234, Type: entities.Expense, Date: "2026-03-15", Note: "with team", CategoryID: otherExpenseID}
 }
 
 // The id of the built-in "Other" category of this type
@@ -252,15 +252,20 @@ func hoursAgo(n int) time.Time {
 
 // Inserts a transaction with plain SQL and returns its id.
 // The category is in.CategoryID, or the built-in "Other" of the input's type when it is 0.
+// The date is in.Date, or the day of createdAt when it is empty.
 func seedTransaction(t *testing.T, userID int64, in entities.Input, createdAt time.Time) int64 {
 	t.Helper()
 	categoryID := in.CategoryID
 	if categoryID == 0 {
 		categoryID = otherCategoryID(in.Type)
 	}
+	date := in.Date
+	if date == "" {
+		date = createdAt.Format(entities.DateLayout)
+	}
 	res, err := testDB.Exec(
-		`INSERT INTO transactions (user_id, category_id, title, amount, type, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		userID, categoryID, in.Title, in.Amount, in.Type, in.Note, createdAt,
+		`INSERT INTO transactions (user_id, category_id, amount, type, `+"`date`"+`, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		userID, categoryID, in.Amount, in.Type, date, in.Note, createdAt,
 	)
 	if err != nil {
 		t.Fatalf("seed transaction: %v", err)
@@ -278,9 +283,9 @@ func storedTransaction(t *testing.T, id int64) entities.Transaction {
 	t.Helper()
 	var tx entities.Transaction
 	err := testDB.QueryRow(
-		`SELECT t.id, t.title, t.amount, t.type, t.note, t.created_at, c.id, c.name, c.archived_at IS NOT NULL
+		`SELECT t.id, t.amount, t.type, DATE_FORMAT(t.date, '%Y-%m-%d'), t.note, t.created_at, c.id, c.name, c.archived_at IS NOT NULL
 		FROM transactions t JOIN categories c ON c.id = t.category_id WHERE t.id = ?`, id,
-	).Scan(&tx.ID, &tx.Title, &tx.Amount, &tx.Type, &tx.Note, &tx.CreatedAt,
+	).Scan(&tx.ID, &tx.Amount, &tx.Type, &tx.Date, &tx.Note, &tx.CreatedAt,
 		&tx.Category.ID, &tx.Category.Name, &tx.Category.IsArchived)
 	if err != nil {
 		t.Fatalf("read transaction %d: %v", id, err)
