@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
+
 	"expense-tracker/internal/domain/entities"
 )
 
@@ -16,7 +18,7 @@ func NewTransactionRepository(db *sql.DB) *TransactionRepository {
 }
 
 const transactionSelect = `
-	SELECT t.id, t.title, t.amount, t.type, t.note, t.created_at,
+	SELECT t.id, t.amount, t.type, DATE_FORMAT(t.date, '%Y-%m-%d'), t.note, t.created_at,
     c.id, c.name, c.archived_at IS NOT NULL
 	FROM transactions t
 	JOIN categories c ON c.id = t.category_id` // c.archived_at IS NOT NULL is computed by MySQL as 0 or 1
@@ -24,7 +26,7 @@ const transactionSelect = `
 func scanTransaction(s scanner) (entities.Transaction, error) {
 	var t entities.Transaction
 	err := s.Scan(
-		&t.ID, &t.Title, &t.Amount, &t.Type, &t.Note, &t.CreatedAt,
+		&t.ID, &t.Amount, &t.Type, &t.Date, &t.Note, &t.CreatedAt,
 		&t.Category.ID, &t.Category.Name, &t.Category.IsArchived,
 	)
 	return t, err
@@ -33,8 +35,8 @@ func scanTransaction(s scanner) (entities.Transaction, error) {
 func (r *TransactionRepository) Create(ctx context.Context, userID int64, in entities.Input) (entities.Transaction, error) {
 	res, err := r.db.ExecContext(
 		ctx,
-		`INSERT INTO transactions (user_id, category_id, title, amount, type, note) VALUES (?, ?, ?, ?, ?, ?)`,
-		userID, in.CategoryID, in.Title, in.Amount, in.Type, in.Note,
+		`INSERT INTO transactions (user_id, category_id, amount, type, date, note) VALUES (?, ?, ?, ?, ?, ?)`,
+		userID, in.CategoryID, in.Amount, in.Type, in.Date, in.Note,
 	)
 	if err != nil {
 		return entities.Transaction{}, err
@@ -47,22 +49,58 @@ func (r *TransactionRepository) Create(ctx context.Context, userID int64, in ent
 	return r.GetByID(ctx, userID, id)
 }
 
-func (r *TransactionRepository) List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, error) {
-	query := transactionSelect + ` WHERE t.user_id = ?`
+// Return items[] for the page, overall total items, err
+func (r *TransactionRepository) List(
+	ctx context.Context,
+	userID int64,
+	filter entities.ListFilter,
+) ([]entities.Transaction, int, error) {
+	// WHERE clause
+	where := ` WHERE t.user_id = ?`
 	args := []any{userID}
+	// Type
 	if filter.Type != "" {
-		query += ` AND t.type = ?`
+		where += ` AND t.type = ?`
 		args = append(args, filter.Type)
 	}
+	// Category
 	if filter.CategoryID != 0 {
-		query += ` AND t.category_id = ?`
+		where += ` AND t.category_id = ?`
 		args = append(args, filter.CategoryID)
 	}
-	query += ` ORDER BY t.created_at DESC, t.id DESC`
+	// Date range
+	if filter.From != "" {
+		where += ` AND t.date >= ?`
+		args = append(args, filter.From)
+	}
+	if filter.To != "" {
+		where += ` AND t.date <= ?`
+		args = append(args, filter.To)
+	}
+	// Keyword
+	if filter.Keyword != "" {
+		where += ` AND (t.note LIKE ? OR c.name LIKE ?)`
+		pattern := likePattern(filter.Keyword)
+		args = append(args, pattern, pattern)
+	}
+
+	// total rows counts in db
+	var total int
+	if err := r.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM transactions t JOIN categories c ON c.id = t.category_id`+where,
+		args...,
+	).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	// rows for this page
+	query := transactionSelect + where + ` ORDER BY ` + orderBy(filter) + ` LIMIT ? OFFSET ?`
+	args = append(args, filter.Size, filter.Page*filter.Size)
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -70,15 +108,15 @@ func (r *TransactionRepository) List(ctx context.Context, userID int64, filter e
 	for rows.Next() {
 		t, err := scanTransaction(rows)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		items = append(items, t)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
-	return items, nil
+	return items, total, nil
 }
 
 func (r *TransactionRepository) GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error) {
@@ -102,8 +140,8 @@ func (r *TransactionRepository) Update(ctx context.Context, userID int64, id int
 	_, err := r.db.ExecContext(
 		ctx,
 		`UPDATE transactions 
-		SET category_id = ?, title = ?, amount = ?, type = ?, note = ? WHERE id = ? AND user_id = ?`,
-		in.CategoryID, in.Title, in.Amount, in.Type, in.Note, id, userID,
+		SET category_id = ?, amount = ?, type = ?, date = ?, note = ? WHERE id = ? AND user_id = ?`,
+		in.CategoryID, in.Amount, in.Type, in.Date, in.Note, id, userID,
 	)
 	if err != nil {
 		return entities.Transaction{}, err
@@ -132,18 +170,68 @@ func (r *TransactionRepository) Delete(ctx context.Context, userID int64, id int
 	return nil
 }
 
-func (r *TransactionRepository) Summary(ctx context.Context, userID int64) (entities.Summary, error) {
-	var summary entities.Summary
-	err := r.db.QueryRowContext(
-		ctx,
-		`SELECT
-    CAST(COALESCE(SUM(CASE WHEN type = 'income'  THEN amount END), 0) AS SIGNED),
-		CAST(COALESCE(SUM(CASE WHEN type = 'expense' THEN amount END), 0) AS SIGNED)
-		FROM transactions WHERE user_id = ?`,
-		userID,
-	).Scan(&summary.TotalIncome, &summary.TotalExpense)
+// Includes user's transactions per category according tofilter
+func (r *TransactionRepository) Summary(ctx context.Context, userID int64, filter entities.SummaryFilter) (entities.Summary, error) {
+	query := `SELECT c.id, c.name, c.type, c.archived_at IS NOT NULL, CAST(SUM(t.amount) AS SIGNED),
+						COUNT(*)
+						FROM transactions t
+						JOIN categories c ON c.id = t.category_id
+						WHERE t.user_id = ?`
+	args := []any{userID}
+	if filter.From != "" {
+		query += ` AND t.date >= ?`
+		args = append(args, filter.From)
+	}
+	if filter.To != "" {
+		query += ` AND t.date <= ?`
+		args = append(args, filter.To)
+	}
+	query += ` GROUP BY c.id, c.name, c.type, c.archived_at ORDER BY SUM(t.amount) DESC, c.id`
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return entities.Summary{}, err
 	}
+	defer rows.Close()
+
+	summary := entities.Summary{ByCategory: []entities.CategoryTotal{}} // [] for json
+	for rows.Next() {
+		var c entities.CategoryTotal
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.IsArchived, &c.Total, &c.Count); err != nil {
+			return entities.Summary{}, err
+		}
+		if c.Type == entities.Income {
+			summary.TotalIncome += c.Total
+		} else {
+			summary.TotalExpense += c.Total
+		}
+		summary.ByCategory = append(summary.ByCategory, c)
+	}
+	if err := rows.Err(); err != nil {
+		return entities.Summary{}, err
+	}
 	return summary, nil
+}
+
+// --- helper ---
+
+// Builds value for ORDER BY of the list.
+// Most recent value come first for tie cases.
+func orderBy(f entities.ListFilter) string {
+	dir := "DESC" // default desc
+	if f.Order == entities.Asc {
+		dir = "ASC"
+	}
+	if f.Sort == entities.SortByAmount {
+		return "t.amount " + dir + ", t.date DESC, t.created_at DESC, t.id DESC"
+	}
+
+	return "t.date " + dir + ", t.created_at DESC, t.id DESC"
+}
+
+// Turns user's keyword into LIKE pattern that finds it anywhere in the text.
+// In LIKE, % and _ are wildcards, so they are escaped (with \) to be searched as normal characters.
+func likePattern(keyword string) string {
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(keyword)
+	return "%" + escaped + "%"
 }

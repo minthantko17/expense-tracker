@@ -28,8 +28,11 @@ type fakeTransactionRepo struct {
 	updateCalls int
 
 	txs       []entities.Transaction // what List returns on success
+	total     int                    // the total List returns (all rows that match)
 	summary   entities.Summary       // what Summary returns on success
 	gotFilter entities.ListFilter
+
+	gotSummaryFilter entities.SummaryFilter
 }
 
 func (f *fakeTransactionRepo) Create(ctx context.Context, userID int64, in entities.Input) (entities.Transaction, error) {
@@ -48,11 +51,11 @@ func (f *fakeTransactionRepo) Update(ctx context.Context, userID int64, id int64
 	return f.updated, f.updateErr
 }
 
-func (f *fakeTransactionRepo) List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, error) {
+func (f *fakeTransactionRepo) List(ctx context.Context, userID int64, filter entities.ListFilter) ([]entities.Transaction, int, error) {
 	f.calls++
 	f.gotUserID = userID
 	f.gotFilter = filter
-	return f.txs, f.err
+	return f.txs, f.total, f.err
 }
 
 func (f *fakeTransactionRepo) GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error) {
@@ -69,9 +72,10 @@ func (f *fakeTransactionRepo) Delete(ctx context.Context, userID int64, id int64
 	return f.err
 }
 
-func (f *fakeTransactionRepo) Summary(ctx context.Context, userID int64) (entities.Summary, error) {
+func (f *fakeTransactionRepo) Summary(ctx context.Context, userID int64, filter entities.SummaryFilter) (entities.Summary, error) {
 	f.calls++
 	f.gotUserID = userID
+	f.gotSummaryFilter = filter
 	return f.summary, f.err
 }
 
