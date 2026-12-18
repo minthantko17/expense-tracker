@@ -25,8 +25,12 @@ Every transaction has a category of its own type (income or expense). Built-in c
 
 - Go 1.27 or newer (the version in `go.mod`)
 - Docker Desktop (for MySQL)
-- [golang-migrate](https://github.com/golang-migrate/migrate) CLI (`brew install golang-migrate`)
+- [golang-migrate](https://github.com/golang-migrate/migrate) CLI
+  - `go install -tags 'mysql' github.com/golang-migrate/migrate/v4/cmd/migrate@latest`
+  - (OR) `brew install golang-migrate`
 - `make` (optional, for the shortcuts below)
+  - Windows: `winget install --id ezwinports.make --exact` (then reopen the terminal; use Git Bash for `make help` and `make test-cover`)
+  - macOS: `xcode-select --install` (or `brew install make`)
 
 ## Getting started
 
