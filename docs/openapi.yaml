@@ -190,12 +190,15 @@ paths:
         - name: page
           in: query
           required: false
-          description: Page number, counted from 0 (the first page is 0).
+          description: >-
+            Page number, counted from 1 (the first page is 1). A number below 1
+            (such as 0) is rejected with 400. A page past the last one is not an
+            error. It returns an empty `items` list.
           schema:
             type: integer
-            minimum: 0
+            minimum: 1
             maximum: 1000000
-            default: 0
+            default: 1
         - name: size
           in: query
           required: false
@@ -652,7 +655,7 @@ components:
             $ref: "#/components/schemas/Transaction"
         page:
           type: integer
-          description: This page's number (starts at 0).
+          description: This page's number (starts at 1).
         size:
           type: integer
           description: The page size used.

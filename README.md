@@ -17,7 +17,9 @@ Amounts are stored as integer **cents** (`1250` means `12.50`) to avoid rounding
 
 Every transaction has a `date`: the calendar day it belongs to (`YYYY-MM-DD`), chosen by the client. It has no time and no time zone, so client sends the user's own local day. `created_at` is only the moment the row was recorded (UTC). The list is ordered by `date`, newest first.
 
-`GET /transactions` returns one page: `{items, page, size, total, total_pages, is_first, is_last}`. Pages start at 0 (Client side need to manage first page as 1-based page number). Query: `page` (default 0), `size` (default 20, max 100), `sort=date|amount` (default `date`), `order=asc|desc` (default `desc`), plus `type`, `category_id` and a day range `from` / `to` (`YYYY-MM-DD`, both days are inclusive, each optional), and a search text `keyword` (looks for keywords from note and the category name, not case-sensitive). When rows tie, the most recently recorded is listed first.
+`GET /transactions` returns one page: `{items, page, size, total, total_pages, is_first, is_last}`. 
+Pages start at 1 (`page=1` is the first page, and `page=0` or lower is rejected with 400). A page past the last one is not an error: it returns an empty `items` list.
+Query: `page` (default 1), `size` (default 20, max 100), `sort=date|amount` (default `date`), `order=asc|desc` (default `desc`), plus `type`, `category_id` and a day range `from` / `to` (`YYYY-MM-DD`, both days are inclusive, each optional), and a search text `keyword` (looks for keywords from note and the category name, not case-sensitive). When rows tie, the most recently recorded is listed first.
 
 Every transaction has a category of its own type (income or expense). Built-in categories are shared by everyone, and users can add their own categories. Deleting a category that has transactions archives it instead of removing it, and it can be restored. (So, old transaction with deleted category will point to the deleted category. User can edit that linked category manually if needed)
 

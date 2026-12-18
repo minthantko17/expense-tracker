@@ -207,8 +207,8 @@ func normalizeListFilter(f entities.ListFilter) (entities.ListFilter, error) {
 	}
 
 	switch {
-	case f.Page < 0 || f.Page > maxPage:
-		return f, &entities.ValidationError{Message: fmt.Sprintf("page must be between 0 and %d", maxPage)}
+	case f.Page < 1 || f.Page > maxPage:
+		return f, &entities.ValidationError{Message: fmt.Sprintf("page must be between 1 and %d", maxPage)}
 	case f.Size < 1 || f.Size > maxPageSize:
 		return f, &entities.ValidationError{Message: fmt.Sprintf("size must be between 1 and %d", maxPageSize)}
 	case !f.Sort.IsValid():

@@ -96,7 +96,7 @@ func (r *TransactionRepository) List(
 
 	// rows for this page
 	query := transactionSelect + where + ` ORDER BY ` + orderBy(filter) + ` LIMIT ? OFFSET ?`
-	args = append(args, filter.Size, filter.Page*filter.Size)
+	args = append(args, filter.Size, (filter.Page-1)*filter.Size)
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
