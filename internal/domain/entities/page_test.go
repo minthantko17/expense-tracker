@@ -16,17 +16,17 @@ func TestNewPage(t *testing.T) {
 		wantPages           int
 		wantFirst, wantLast bool
 	}{
-		{name: "I1 x T2 x P1 one page", items: two, page: 0, size: 20, total: 2, wantItems: two, wantPages: 1, wantFirst: true, wantLast: true},
-		{name: "I1 x T6 x P1 first of three", items: two, page: 0, size: 20, total: 45, wantItems: two, wantPages: 3, wantFirst: true, wantLast: false},
-		{name: "I1 x T6 x P2 middle of three", items: two, page: 1, size: 20, total: 45, wantItems: two, wantPages: 3, wantFirst: false, wantLast: false},
-		{name: "I1 x T6 x P3 last of three", items: two, page: 2, size: 20, total: 45, wantItems: two, wantPages: 3, wantFirst: false, wantLast: true},
-		{name: "T1 no rows", items: []int{}, page: 0, size: 20, total: 0, wantItems: []int{}, wantPages: 0, wantFirst: true, wantLast: true},
-		{name: "T3 exactly one page", items: two, page: 0, size: 20, total: 20, wantItems: two, wantPages: 1, wantFirst: true, wantLast: true},
-		{name: "T4 one more than a full page", items: two, page: 0, size: 20, total: 21, wantItems: two, wantPages: 2, wantFirst: true, wantLast: false},
-		{name: "T5 exactly two pages", items: two, page: 0, size: 20, total: 40, wantItems: two, wantPages: 2, wantFirst: true, wantLast: false},
-		{name: "P4 after the last page", items: []int{}, page: 5, size: 20, total: 45, wantItems: []int{}, wantPages: 3, wantFirst: false, wantLast: true},
-		{name: "I2 empty items", items: []int{}, page: 0, size: 20, total: 2, wantItems: []int{}, wantPages: 1, wantFirst: true, wantLast: true},
-		{name: "I3 nil items become an empty list", items: nil, page: 0, size: 20, total: 2, wantItems: []int{}, wantPages: 1, wantFirst: true, wantLast: true},
+		{name: "I1 x T2 x P1 one page", items: two, page: 1, size: 20, total: 2, wantItems: two, wantPages: 1, wantFirst: true, wantLast: true},
+		{name: "I1 x T6 x P1 first of three", items: two, page: 1, size: 20, total: 45, wantItems: two, wantPages: 3, wantFirst: true, wantLast: false},
+		{name: "I1 x T6 x P2 middle of three", items: two, page: 2, size: 20, total: 45, wantItems: two, wantPages: 3, wantFirst: false, wantLast: false},
+		{name: "I1 x T6 x P3 last of three", items: two, page: 3, size: 20, total: 45, wantItems: two, wantPages: 3, wantFirst: false, wantLast: true},
+		{name: "T1 no rows", items: []int{}, page: 1, size: 20, total: 0, wantItems: []int{}, wantPages: 0, wantFirst: true, wantLast: true},
+		{name: "T3 exactly one page", items: two, page: 1, size: 20, total: 20, wantItems: two, wantPages: 1, wantFirst: true, wantLast: true},
+		{name: "T4 one more than a full page", items: two, page: 1, size: 20, total: 21, wantItems: two, wantPages: 2, wantFirst: true, wantLast: false},
+		{name: "T5 exactly two pages", items: two, page: 1, size: 20, total: 40, wantItems: two, wantPages: 2, wantFirst: true, wantLast: false},
+		{name: "P4 after the last page", items: []int{}, page: 4, size: 20, total: 45, wantItems: []int{}, wantPages: 3, wantFirst: false, wantLast: true},
+		{name: "I2 empty items", items: []int{}, page: 1, size: 20, total: 2, wantItems: []int{}, wantPages: 1, wantFirst: true, wantLast: true},
+		{name: "I3 nil items become an empty list", items: nil, page: 1, size: 20, total: 2, wantItems: []int{}, wantPages: 1, wantFirst: true, wantLast: true},
 	}
 
 	for _, tc := range tests {

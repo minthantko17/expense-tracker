@@ -68,7 +68,7 @@ Every `/transactions` and `/categories` route needs the header `Authorization: B
 | `POST /auth/refresh` | 200 a new token pair. The old refresh token stops working |
 | `POST /auth/logout` | 204, no body. An unknown token is also 204 |
 | `POST /transactions` | 201 the saved transaction, with its `date` (`YYYY-MM-DD`, required) and its `category` (`id`, `name`, `is_archived`). The owner is always the caller |
-| `GET /transactions?type=&category_id=&from=&to=&keyword=&page=&size=&sort=&order=` | 200 one page: `{items, page, size, total, total_pages, is_first, is_last}` (`items` is `[]` when empty), the caller's own transactions only. Default: page 0, size 20, newest day first |
+| `GET /transactions?type=&category_id=&from=&to=&keyword=&page=&size=&sort=&order=` | 200 one page: `{items, page, size, total, total_pages, is_first, is_last}` (`items` is `[]` when empty), the caller's own transactions only. Default: page 1 (pages count from 1), size 20, newest day first |
 | `GET /transactions/{id}` | 200 the transaction |
 | `PUT /transactions/{id}` | 200 the changed transaction |
 | `DELETE /transactions/{id}` | 204, no body |
@@ -255,10 +255,11 @@ Parameter: query "category_id"
 
 Parameter: query "page" and "size" (5 rows, the caller's own)
   Category: Value
-    P1  page=1&size=2                                          [single] [if hasRows]  -> the 3rd and 4th row
+    P1  page=2&size=2                                          [single] [if hasRows]  -> the 3rd and 4th row
     P2  page=abc                                               [error] [single]  -> 400 "invalid page"
     P3  size=abc                                               [error] [single]  -> 400 "invalid size"
     P4  size=101                                               [error] [single]  -> 400 "size must be between 1 and 100" (service's message)
+    P5  page=0 (pages count from 1)                            [error] [single]  -> 400 "page must be between 1 and 1000000" (service's message)
 
 Parameter: query "sort" and "order"
   Category: Value
@@ -280,13 +281,13 @@ Parameter: query "keyword"
 
 Extra checks:
 - **L1:** 200 and the body is a page with `items` `[]` (an empty JSON list, not `null`), `total` 0, `total_pages` 0, `is_first` true and `is_last` true.
-- **L2 x Y1:** only the caller's rows, newest day first. The page uses the defaults: `page` 0, `size` 20, `total` = the number of rows, `total_pages` 1, first and last.
+- **L2 x Y1:** only the caller's rows, newest day first. The page uses the defaults: `page` 1 (the gateway sends 1 when the client gives no `page`), `size` 20, `total` = the number of rows, `total_pages` 1, first and last.
 - **L2 x Y2:** only the caller's income rows, and `total` counts only them.
 - **L2 x X2:** only the caller's rows of that category.
-- **P1:** `page` 1, `size` 2, `total` 5, `total_pages` 3, `is_first` false and `is_last` false.
+- **P1:** `page` 2, `size` 2, `total` 5, `total_pages` 3, `is_first` false and `is_last` false.
 - **Every error frame:** the body is `{"error": "..."}` with the message above, and nothing is changed.
 
-Frames: L1, L2xY1, L2xY2, Y3, L2xX2, X3 = 6, P1 to P4 = 4, S1 S2 S3 = 3, D1 D2 D3 = 3, W1 W2 = 2 = **18**
+Frames: L1, L2xY1, L2xY2, Y3, L2xX2, X3 = 6, P1 to P5 = 5, S1 S2 S3 = 3, D1 D2 D3 = 3, W1 W2 = 2 = **19**
 
 ### 2.8 GET /transactions/{id} (5 frames)
 

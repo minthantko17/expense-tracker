@@ -10,13 +10,13 @@ How to read the annotations (`[error]`, `[single]`, `[property X]`, `[if X]`): s
 
 ### NewPage(items, page, size, total)
 
-Builds one page of a list from the items of that page and the numbers of the request. It does no checking: the caller (the service) makes sure `page` is 0 or more and `size` is 1 or more.
+Builds one page of a list from the items of that page and the numbers of the request. It does no checking: the caller (the service) makes sure `page` is 1 or more (pages count from 1) and `size` is 1 or more.
 
 1. `items` is kept as it is (same items, same order). If `items` is nil it becomes an empty list, so the JSON shows `[]` and never `null`.
 2. `page`, `size` and `total` are copied as they are.
 3. `total_pages` = `total / size`, **rounded up**. It is 0 when `total` is 0.
-4. `is_first` is true when `page` is 0.
-5. `is_last` is true when there is no page after this one: `page >= total_pages - 1`. A page past the end counts as last. With no rows at all, the page is both first and last.
+4. `is_first` is true when `page` is 1.
+5. `is_last` is true when there is no page after this one: `page >= total_pages`. A page past the end counts as last. With no rows at all, the page is both first and last.
 
 ---
 
@@ -32,7 +32,7 @@ Parameter: Items
 Parameter: Total compared with size (size 20)
   Category: Total
     T1  0                                     [single]  -> total_pages 0, first and last
-    T2  less than one page, e.g. 2            -> total_pages 1, first and last (page 0 is the only page)
+    T2  less than one page, e.g. 2            -> total_pages 1, first and last (page 1 is the only page)
     T3  exactly one page, 20                  [single]  -> total_pages 1, first and last (a full page, but no next page)
     T4  one more than a full page, 21         [single]  -> total_pages 2, first and not last
     T5  exactly two pages, 40                 [single]  -> total_pages 2, first and not last
@@ -40,16 +40,17 @@ Parameter: Total compared with size (size 20)
 
 Parameter: Page number
   Category: Page position
-    P1  the first page (0)
-    P2  a page in the middle (1)              [if manyPages]
-    P3  the last page (2)                     [if manyPages]
-    P4  after the last page (5)               [single]  -> still is_last
+    P1  the first page (1)
+    P2  a page in the middle (2)              [if manyPages]
+    P3  the last page (3)                     [if manyPages]
+    P4  after the last page (4)               [single]  -> still is_last
 ```
 
 Rules for the frames:
 - `manyPages` is the label of T6 (3 pages). P2 and P3 are only used with T6.
-- P1 is combined with T2 and T6. T1, T3, T4, T5 and P4 are `[single]`: they use page 0, except P4 which uses T6.
-- I3 is used with T2 and page 0.
+- P1 is combined with T2 and T6. T1, T3, T4, T5 and P4 are `[single]`: they use page 1, except P4 which uses T6.
+- I3 is used with T2 and page 1.
+- There is no frame for page 0: `NewPage` does no checking, the service rejects it (see `transaction.tsl.md`, `List`).
 
 | Frames | Count |
 |---|---|

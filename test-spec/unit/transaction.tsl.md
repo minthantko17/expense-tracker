@@ -86,12 +86,12 @@ Returns one **page** of the user's transactions. Checks run in the order below, 
 3. Remove spaces at the start and end of `filter.Keyword`. If it is longer than 100 characters: error `keyword must be at most 100 characters`. A keyword that is only spaces becomes empty, which means no search.
 4. Defaults: `size` 0 becomes 20, an empty `sort` becomes `date`, an empty `order` becomes `desc`.
 5. Paging and sorting values:
-   - `page` must be between 0 and 1,000,000: error `page must be between 0 and 1000000`;
+   - `page` must be between 1 and 1,000,000 (pages count from 1; the service does not default it, the gateway sends 1 when the client gives none): error `page must be between 1 and 1000000`;
    - `size` must be between 1 and 100: error `size must be between 1 and 100`;
    - `sort` must be `date` or `amount`: error `sort must be 'date' or 'amount'`;
    - `order` must be `asc` or `desc`: error `order must be 'asc' or 'desc'`.
 6. The repository receives the **normalised** filter (trimmed keyword, defaults filled in, the rest unchanged, including `CategoryID`). The service does not check `CategoryID` (the gateway rejects ids that are not positive, and an unknown id simply matches nothing).
-7. The repository returns the items of the page and `total` (all the rows that match). The service returns them as a page: same items in the same order, `page` and `size` as used, `total`, `total_pages` (rounded up, 0 when there is no row), `is_first` (page is 0) and `is_last` (no page after this one). An empty list is not an error and `items` is `[]`, never null.
+7. The repository returns the items of the page and `total` (all the rows that match). The service returns them as a page: same items in the same order, `page` and `size` as used, `total`, `total_pages` (rounded up, 0 when there is no row), `is_first` (page is 1) and `is_last` (no page after this one). An empty list is not an error and `items` is `[]`, never null.
 8. If the repository fails, return its error unchanged (and an empty page).
 
 All the errors above are `*entities.ValidationError`.
@@ -261,7 +261,7 @@ Extra checks: `checkCategory` receives the **current** transaction's category id
 
 ### 2.4 List
 
-Every frame uses the typical value of the categories it does not mention: no category, no dates, no keyword, `page` 0, `size` 0 (default), `sort` and `order` empty (defaults).
+Every frame uses the typical value of the categories it does not mention: no category, no dates, no keyword, `page` 1, `size` 0 (default), `sort` and `order` empty (defaults).
 
 ```
 Parameter: Filter type
@@ -275,11 +275,12 @@ Parameter: Filter type
 
 Parameter: Page number
   Category: Page
-    G1  0 (the default)
+    G1  1 (first page)
     G2  2                                     [single]  (passed to the repository unchanged)
     G3  1,000,000 (largest allowed)           [single]
-    G4  -1                                    [error]   -> "page must be between 0 and 1000000"
-    G5  1,000,001                             [error]   -> same
+    G4  0                                     [error]   -> "page must be between 1 and 1000000"
+    G5  -1                                    [error]   -> same
+    G6  1,000,001                             [error]   -> same
 
 Parameter: Page size
   Category: Size
@@ -325,22 +326,22 @@ Environment: Repository
     R3  fails with an error, e.g. errBoom     [error]           -> same error returned, empty page
 
   Category: Page numbers in the result
-    V1  one page only (page 0, size 20, total 2)
-    V2  a page in the middle (page 1, size 20, total 45)   [single]  -> total_pages 3, not first, not last
-    V3  the last page (page 2, size 20, total 45)          [single]  -> total_pages 3, not first, is last
+    V1  one page only (page 1, size 20, total 2)
+    V2  a page in the middle (page 2, size 20, total 45)   [single]  -> total_pages 3, not first, not last
+    V3  the last page (page 3, size 20, total 45)          [single]  -> total_pages 3, not first, is last
 ```
 
 Oracle (besides the common one): the repository received the filter **after** the defaults and the trimming. The page returned has the same `page` and `size`, and the `total` of the repository.
 
 | Frames | Count |
 |---|---|
-| {F1, F2, F3} x R1 x V1 (normal; also checks the defaults Z1, S1, O1, G1) | 3 |
+| {F1, F2, F3} x R1 x V1 (normal; also checks the defaults Z1, S1, O1, and that G1 passes unchanged) | 3 |
 | F6 `[single]` | 1 |
 | R2 `[single]` (total 0: total_pages 0, first and last) | 1 |
 | R3 `[error]` | 1 |
 | F4, F5 `[error]` | 2 |
 | G2, G3 `[single]` | 2 |
-| G4, G5 `[error]` | 2 |
+| G4, G5, G6 `[error]` | 3 |
 | Z2, Z3, Z4 `[single]` | 3 |
 | Z5, Z6 `[error]` | 2 |
 | S2, O2 `[single]` | 2 |
@@ -350,7 +351,7 @@ Oracle (besides the common one): the repository received the filter **after** th
 | W2, W3, W4 `[single]` | 3 |
 | W5 `[error]` | 1 |
 | V2, V3 `[single]` | 2 |
-| **Total** | **33** |
+| **Total** | **34** |
 
 Without `[single]` and `[error]` the full product would be far too large (6 x 5 x 6 x 3 x 3 x 7 x 5 x ... frames), which is why each special value is tested once.
 

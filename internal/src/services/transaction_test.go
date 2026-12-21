@@ -492,7 +492,7 @@ func TestCheckCategory(t *testing.T) {
 	}
 }
 
-// TestList: 33 frames
+// TestList: 34 frames
 func TestList_PassesFilterAndReturnsItems(t *testing.T) {
 	salary := entities.Transaction{ID: 1, Amount: 5000, Type: entities.Income}
 	lunch := entities.Transaction{ID: 2, Amount: 1250, Type: entities.Expense}
@@ -502,10 +502,10 @@ func TestList_PassesFilterAndReturnsItems(t *testing.T) {
 		filter    entities.ListFilter
 		repoItems []entities.Transaction // what the repository returns for this filter
 	}{
-		{name: "F1 no filter", filter: entities.ListFilter{}, repoItems: []entities.Transaction{salary, lunch}},
-		{name: "F2 filter income", filter: entities.ListFilter{Type: entities.Income}, repoItems: []entities.Transaction{salary}},
-		{name: "F3 filter expense", filter: entities.ListFilter{Type: entities.Expense}, repoItems: []entities.Transaction{lunch}},
-		{name: "F6 category filter only", filter: entities.ListFilter{CategoryID: 5}, repoItems: []entities.Transaction{lunch}},
+		{name: "F1 no filter", filter: entities.ListFilter{Page: 1}, repoItems: []entities.Transaction{salary, lunch}},
+		{name: "F2 filter income", filter: entities.ListFilter{Page: 1, Type: entities.Income}, repoItems: []entities.Transaction{salary}},
+		{name: "F3 filter expense", filter: entities.ListFilter{Page: 1, Type: entities.Expense}, repoItems: []entities.Transaction{lunch}},
+		{name: "F6 category filter only", filter: entities.ListFilter{Page: 1, CategoryID: 5}, repoItems: []entities.Transaction{lunch}},
 	}
 
 	for _, tc := range tests {
@@ -535,7 +535,7 @@ func TestList_ReturnEmpyListWhenRepoEmpty(t *testing.T) {
 	repo := &fakeTransactionRepo{} // returns no items
 	svc := NewTransactionService(repo, &fakeCategoryGetter{})
 
-	got, err := svc.List(context.Background(), 7, entities.ListFilter{})
+	got, err := svc.List(context.Background(), 7, entities.ListFilter{Page: 1})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -553,7 +553,7 @@ func TestList_RepoErrorIsReturned(t *testing.T) {
 	repo := &fakeTransactionRepo{err: mockError}
 	svc := NewTransactionService(repo, &fakeCategoryGetter{})
 
-	got, err := svc.List(context.Background(), 7, entities.ListFilter{})
+	got, err := svc.List(context.Background(), 7, entities.ListFilter{Page: 1})
 
 	if !errors.Is(err, mockError) {
 		t.Fatalf("error = %v, want %v", err, mockError)
@@ -609,17 +609,17 @@ func TestList_NormalisesFilter(t *testing.T) {
 	}{
 		{name: "G2 page 2", filter: entities.ListFilter{Page: 2}, want: entities.ListFilter{Page: 2, Size: 20, Sort: "date", Order: "desc"}},
 		{name: "G3 largest page", filter: entities.ListFilter{Page: 1_000_000}, want: entities.ListFilter{Page: 1_000_000, Size: 20, Sort: "date", Order: "desc"}},
-		{name: "Z2 size 50", filter: entities.ListFilter{Size: 50}, want: entities.ListFilter{Size: 50, Sort: "date", Order: "desc"}},
-		{name: "Z3 smallest size", filter: entities.ListFilter{Size: 1}, want: entities.ListFilter{Size: 1, Sort: "date", Order: "desc"}},
-		{name: "Z4 largest size", filter: entities.ListFilter{Size: 100}, want: entities.ListFilter{Size: 100, Sort: "date", Order: "desc"}},
-		{name: "S2 sort by amount", filter: entities.ListFilter{Sort: entities.SortByAmount}, want: entities.ListFilter{Size: 20, Sort: "amount", Order: "desc"}},
-		{name: "O2 order asc", filter: entities.ListFilter{Order: entities.Asc}, want: entities.ListFilter{Size: 20, Sort: "date", Order: "asc"}},
-		{name: "D2 only from", filter: entities.ListFilter{From: "2026-01-01"}, want: entities.ListFilter{From: "2026-01-01", Size: 20, Sort: "date", Order: "desc"}},
-		{name: "D3 only to", filter: entities.ListFilter{To: "2026-01-31"}, want: entities.ListFilter{To: "2026-01-31", Size: 20, Sort: "date", Order: "desc"}},
-		{name: "D4 from and to are the same day", filter: entities.ListFilter{From: "2026-01-15", To: "2026-01-15"}, want: entities.ListFilter{From: "2026-01-15", To: "2026-01-15", Size: 20, Sort: "date", Order: "desc"}},
-		{name: "W2 keyword is trimmed", filter: entities.ListFilter{Keyword: "  taxi  "}, want: entities.ListFilter{Keyword: "taxi", Size: 20, Sort: "date", Order: "desc"}},
-		{name: "W3 keyword with only spaces", filter: entities.ListFilter{Keyword: "   "}, want: withDefaults(entities.ListFilter{})},
-		{name: "W4 keyword of 100 characters", filter: entities.ListFilter{Keyword: long}, want: entities.ListFilter{Keyword: long, Size: 20, Sort: "date", Order: "desc"}},
+		{name: "Z2 size 50", filter: entities.ListFilter{Page: 1, Size: 50}, want: entities.ListFilter{Page: 1, Size: 50, Sort: "date", Order: "desc"}},
+		{name: "Z3 smallest size", filter: entities.ListFilter{Page: 1, Size: 1}, want: entities.ListFilter{Page: 1, Size: 1, Sort: "date", Order: "desc"}},
+		{name: "Z4 largest size", filter: entities.ListFilter{Page: 1, Size: 100}, want: entities.ListFilter{Page: 1, Size: 100, Sort: "date", Order: "desc"}},
+		{name: "S2 sort by amount", filter: entities.ListFilter{Page: 1, Sort: entities.SortByAmount}, want: entities.ListFilter{Page: 1, Size: 20, Sort: "amount", Order: "desc"}},
+		{name: "O2 order asc", filter: entities.ListFilter{Page: 1, Order: entities.Asc}, want: entities.ListFilter{Page: 1, Size: 20, Sort: "date", Order: "asc"}},
+		{name: "D2 only from", filter: entities.ListFilter{Page: 1, From: "2026-01-01"}, want: entities.ListFilter{Page: 1, From: "2026-01-01", Size: 20, Sort: "date", Order: "desc"}},
+		{name: "D3 only to", filter: entities.ListFilter{Page: 1, To: "2026-01-31"}, want: entities.ListFilter{Page: 1, To: "2026-01-31", Size: 20, Sort: "date", Order: "desc"}},
+		{name: "D4 from and to are the same day", filter: entities.ListFilter{Page: 1, From: "2026-01-15", To: "2026-01-15"}, want: entities.ListFilter{Page: 1, From: "2026-01-15", To: "2026-01-15", Size: 20, Sort: "date", Order: "desc"}},
+		{name: "W2 keyword is trimmed", filter: entities.ListFilter{Page: 1, Keyword: "  taxi  "}, want: entities.ListFilter{Page: 1, Keyword: "taxi", Size: 20, Sort: "date", Order: "desc"}},
+		{name: "W3 keyword with only spaces", filter: entities.ListFilter{Page: 1, Keyword: "   "}, want: withDefaults(entities.ListFilter{Page: 1})},
+		{name: "W4 keyword of 100 characters", filter: entities.ListFilter{Page: 1, Keyword: long}, want: entities.ListFilter{Page: 1, Keyword: long, Size: 20, Sort: "date", Order: "desc"}},
 	}
 
 	for _, tc := range tests {
@@ -646,16 +646,17 @@ func TestList_RejectsBadFilter(t *testing.T) {
 		filter  entities.ListFilter
 		wantErr string
 	}{
-		{name: "G4 page -1", filter: entities.ListFilter{Page: -1}, wantErr: "page must be between 0 and 1000000"},
-		{name: "G5 page too large", filter: entities.ListFilter{Page: 1_000_001}, wantErr: "page must be between 0 and 1000000"},
-		{name: "Z5 size -1", filter: entities.ListFilter{Size: -1}, wantErr: "size must be between 1 and 100"},
-		{name: "Z6 size 101", filter: entities.ListFilter{Size: 101}, wantErr: "size must be between 1 and 100"},
-		{name: "S3 unknown sort", filter: entities.ListFilter{Sort: "name"}, wantErr: "sort must be 'date' or 'amount'"},
-		{name: "O3 unknown order", filter: entities.ListFilter{Order: "up"}, wantErr: "order must be 'asc' or 'desc'"},
-		{name: "D5 from is not a day", filter: entities.ListFilter{From: "2026-1-5"}, wantErr: "from must be a real day in the form YYYY-MM-DD"},
-		{name: "D6 to is not a real day", filter: entities.ListFilter{To: "2026-02-30"}, wantErr: "to must be a real day in the form YYYY-MM-DD"},
-		{name: "D7 from later than to", filter: entities.ListFilter{From: "2026-02-01", To: "2026-01-31"}, wantErr: "from must not be after to"},
-		{name: "W5 keyword of 101 characters", filter: entities.ListFilter{Keyword: strings.Repeat("a", 101)}, wantErr: "keyword must be at most 100 characters"},
+		{name: "G4 page 0 (pages count from 1)", filter: entities.ListFilter{Page: 0}, wantErr: "page must be between 1 and 1000000"},
+		{name: "G5 page -1", filter: entities.ListFilter{Page: -1}, wantErr: "page must be between 1 and 1000000"},
+		{name: "G6 page too large", filter: entities.ListFilter{Page: 1_000_001}, wantErr: "page must be between 1 and 1000000"},
+		{name: "Z5 size -1", filter: entities.ListFilter{Page: 1, Size: -1}, wantErr: "size must be between 1 and 100"},
+		{name: "Z6 size 101", filter: entities.ListFilter{Page: 1, Size: 101}, wantErr: "size must be between 1 and 100"},
+		{name: "S3 unknown sort", filter: entities.ListFilter{Page: 1, Sort: "name"}, wantErr: "sort must be 'date' or 'amount'"},
+		{name: "O3 unknown order", filter: entities.ListFilter{Page: 1, Order: "up"}, wantErr: "order must be 'asc' or 'desc'"},
+		{name: "D5 from is not a day", filter: entities.ListFilter{Page: 1, From: "2026-1-5"}, wantErr: "from must be a real day in the form YYYY-MM-DD"},
+		{name: "D6 to is not a real day", filter: entities.ListFilter{Page: 1, To: "2026-02-30"}, wantErr: "to must be a real day in the form YYYY-MM-DD"},
+		{name: "D7 from later than to", filter: entities.ListFilter{Page: 1, From: "2026-02-01", To: "2026-01-31"}, wantErr: "from must not be after to"},
+		{name: "W5 keyword of 101 characters", filter: entities.ListFilter{Page: 1, Keyword: strings.Repeat("a", 101)}, wantErr: "keyword must be at most 100 characters"},
 	}
 
 	for _, tc := range tests {
@@ -688,9 +689,9 @@ func TestList_BuildsPageNumbers(t *testing.T) {
 		wantPages           int
 		wantFirst, wantLast bool
 	}{
-		{name: "V1 one page only", page: 0, total: 2, wantPages: 1, wantFirst: true, wantLast: true},
-		{name: "V2 a page in the middle", page: 1, total: 45, wantPages: 3, wantFirst: false, wantLast: false},
-		{name: "V3 the last page", page: 2, total: 45, wantPages: 3, wantFirst: false, wantLast: true},
+		{name: "V1 one page only", page: 1, total: 2, wantPages: 1, wantFirst: true, wantLast: true},
+		{name: "V2 a page in the middle", page: 2, total: 45, wantPages: 3, wantFirst: false, wantLast: false},
+		{name: "V3 the last page", page: 3, total: 45, wantPages: 3, wantFirst: false, wantLast: true},
 	}
 
 	for _, tc := range tests {

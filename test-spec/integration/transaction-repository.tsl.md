@@ -61,7 +61,7 @@ Returns **one page** of this user's rows and `total`, the number of rows that ma
   - `date` (the default): `date`, then `created_at` descending, then `id` descending
   - `amount`: `amount`, then `date` descending, then `created_at` descending, then `id` descending
   - `Order` asc or desc only turns the first column. The tie-breakers always go newest first, so the order is the same on every call
-- Page: `Size` rows, starting at row `Page * Size` (pages count from 0). A page past the end is an empty list. `total` does not depend on the page
+- Page: `Size` rows, starting at row `(Page - 1) * Size` (pages count from 1). A page past the end is an empty list. `total` does not depend on the page
 - if there is nothing to return, return an empty list (not `nil`), total 0 and no error
 
 ### Update(userID, id, input)
@@ -159,7 +159,7 @@ Frames: G1 x O1 x A1 = 1, G1 x O2 `[single]` 1, G1 x A2 `[single]` 1, G2 1, G3 1
 
 ### 2.3 List
 
-Every frame uses the typical value of the categories it does not mention: no filter, default sort (`date`, newest first), page 0 with a size large enough for all the rows.
+Every frame uses the typical value of the categories it does not mention: no filter, default sort (`date`, newest first), page 1 with a size large enough for all the rows.
 
 ```
 Environment: Transactions table
@@ -208,14 +208,14 @@ Parameter: filter
     S5  amount, asc, two rows with the same amount on different days   [single] -> the newer day first
 
   Category: Page (5 rows, size 2)
-    P1  page 0                                                 [single] -> rows 1 and 2, total 5
-    P2  page 1                                                 [single] -> rows 3 and 4, total 5
-    P3  page 2                                                 [single] -> row 5 only, total 5
-    P4  page 3 (past the end)                                  [single] -> empty list, total still 5
-    P5  type filter + page 0, size 1 (3 rows are income)       [single] -> 1 row, total 3 (the total counts all matching rows)
+    P1  page 1                                                 [single] -> rows 1 and 2, total 5
+    P2  page 2                                                 [single] -> rows 3 and 4, total 5
+    P3  page 3                                                 [single] -> row 5 only, total 5
+    P4  page 4 (past the end)                                  [single] -> empty list, total still 5
+    P5  type filter + page 1, size 1 (3 rows are income)       [single] -> 1 row, total 3 (the total counts all matching rows)
 
   Category: Everything together
-    C1  type + category + range + keyword + sort amount asc + page 1, size 1   [single]
+    C1  type + category + range + keyword + sort amount asc + page 2, size 1   [single]
 ```
 
 Extra checks:
