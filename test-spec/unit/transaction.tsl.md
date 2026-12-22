@@ -114,6 +114,21 @@ All the errors above are `*entities.ValidationError`.
 4. `ByCategory` is returned as the repository gave it (same rows, same order).
 5. If the repository fails, return its error unchanged (and an empty summary).
 
+### Export(userID, filter, yield)
+
+Gives **every** transaction that matches the filter to the `yield` function, one at a time (for the CSV export). There is no paging: `ExportFilter` has no `page` or `size`. Checks run in the order below, the **first** problem found is returned, and neither `Count` nor `Stream` is called.
+
+1. If `filter.Type` is anything other than empty, `income` or `expense`: error `type must be 'income' or 'expense'`.
+2. Date range: the same rules and messages as `List` (step 2).
+3. Keyword: trimmed and checked like `List` (step 3): error `keyword must be at most 100 characters`; only spaces means no search.
+4. Sorting: an empty `sort` becomes `date`, an empty `order` becomes `desc`. `sort` must be `date` or `amount` (error `sort must be 'date' or 'amount'`), `order` must be `asc` or `desc` (error `order must be 'asc' or 'desc'`).
+5. Ask the repository to count the rows that match (`Count`, with the **normalised** filter). If it fails, return its error unchanged. Nothing is streamed.
+6. If the count is more than the limit (100,000 by default, `WithMaxExportRows` changes it): error `too many rows to export (max 100000), narrow the filters`. Nothing is streamed. A count equal to the limit is allowed.
+7. Otherwise call `Stream` with the normalised filter, the limit and `yield`, and return its error unchanged. (The repository gives the rows to `yield` in order. An error from `yield` stops the reading and is returned.)
+8. Steps 1 to 6 finish before the first call of `yield`. So an error returned **without** any call of `yield` means nothing was exported yet. The gateway relies on this to send a normal error response.
+
+The errors of steps 1 to 4 and 6 are `*entities.ValidationError`. The service does not check `CategoryID` (same as `List`).
+
 ### Not this service's job (do not test here)
 
 - "Another user's row is not found": the repository's `WHERE user_id=?` (integration test).
@@ -473,6 +488,87 @@ Oracle for C1: the category lookup is **not** called. For every other frame it i
 
 Not tested on purpose (same code path as a frame above): negative ids, other lookup errors, archived category on a new transaction, switching to another active category, and the order of the type and archived rules.
 
+### 2.9 Export
+
+Every frame uses the typical value of the categories it does not mention: no category, no dates, no keyword, `sort` and `order` empty (defaults), a repository that counts 2 rows and streams them, and the default limit (100,000).
+
+The filter rules are the same as `List` (2.4), so the frames use the same ids and messages. The paging frames (G, Z) do not exist here.
+
+```
+Parameter: Filter type
+  Category: Filter type
+    F1  empty (no filter)                     [property validFilter]
+    F2  income                                [property validFilter]
+    F3  expense                               [property validFilter]
+    F4  unknown, e.g. "transfer"              [error]   -> ValidationError, Count and Stream not called
+    F5  wrong case, "Income"                  [error]   -> same
+    F6  no type, but a category id (e.g. 5)   [single]  (the repository must receive category id 5)
+
+Parameter: Sorting
+  Category: Sort
+    S1  empty                                 (the repository must receive "date")
+    S2  amount                                [single]
+    S3  unknown, e.g. "name"                  [error]   -> "sort must be 'date' or 'amount'"
+  Category: Order
+    O1  empty                                 (the repository must receive "desc")
+    O2  asc                                   [single]
+    O3  unknown, e.g. "up"                    [error]   -> "order must be 'asc' or 'desc'"
+
+Parameter: Date range
+  Category: From and to
+    D1  none
+    D2  only from                             [single]  (passed unchanged)
+    D3  only to                               [single]
+    D4  from and to are the same day          [single]  (allowed)
+    D5  from is not a day, e.g. "2026-1-5"    [error]   -> "from must be a real day in the form YYYY-MM-DD"
+    D6  to is not a real day, "2026-02-30"    [error]   -> "to must be a real day in the form YYYY-MM-DD"
+    D7  from later than to                    [error]   -> "from must not be after to"
+
+Parameter: Keyword
+  Category: Keyword
+    W1  none
+    W2  "  taxi  " (spaces around)            [single]  (the repository must receive "taxi")
+    W3  only spaces                           [single]  (the repository must receive "", no search)
+    W4  exactly 100 characters                [single]
+    W5  101 characters                        [error]   -> "keyword must be at most 100 characters"
+
+Environment: Repository
+  Category: Row count (limit 3 in the tests, via WithMaxExportRows)
+    R1  fewer rows than the limit             [if validFilter]  (the rows reach yield in the same order; Stream gets the limit)
+    R2  exactly the limit                     [single]          (allowed)
+    R3  one more than the limit               [error]           -> "too many rows to export (max 3), narrow the filters", Stream not called
+    R4  one more than the default limit       [single][error]   -> "... (max 100000) ...": the default limit is 100,000
+  Category: Count result
+    C1  fails with an error, e.g. errBoom     [error]           -> same error returned, Stream not called
+  Category: Stream result
+    T1  fails with an error, e.g. errBoom     [error]           -> same error returned
+```
+
+Oracle (besides the common one): `Count` and `Stream` received the filter **after** the defaults and the trimming (the same filter for both), the user's id, and `Stream` received the limit. When the filter is rejected, neither is called.
+
+| Frames | Count |
+|---|---|
+| {F1, F2, F3} x R1 (normal; also checks the defaults S1, O1, D1, W1) | 3 |
+| F6 `[single]` | 1 |
+| F4, F5 `[error]` | 2 |
+| S2, O2 `[single]` | 2 |
+| S3, O3 `[error]` | 2 |
+| D2, D3, D4 `[single]` | 3 |
+| D5, D6, D7 `[error]` | 3 |
+| W2, W3, W4 `[single]` | 3 |
+| W5 `[error]` | 1 |
+| R2 `[single]` | 1 |
+| R3 `[error]` | 1 |
+| R4 `[single][error]` | 1 |
+| C1 `[error]` | 1 |
+| T1 `[error]` | 1 |
+| **Total** | **25** |
+
+Not tested here on purpose:
+- The SQL (`WHERE`, `ORDER BY`, `LIMIT`) and `COUNT`: repository integration test.
+- That an error from `yield` stops the reading: the repository's loop (integration test).
+- The CSV file, the headers and the abort when the client disappears: `export.tsl.md` and the API integration test.
+
 ---
 
 ## 3. Frame count
@@ -483,8 +579,9 @@ Not tested on purpose (same code path as a frame above): negative ids, other loo
 | checkCategory | 6 |
 | Create | 5 |
 | Update | 7 |
-| List | 33 |
+| List | 34 |
 | GetByID | 3 |
 | Delete | 3 |
 | Summary | 13 |
-| **Total** | **93** |
+| Export | 25 |
+| **Total** | **119** |

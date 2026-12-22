@@ -914,3 +914,202 @@ func TestSummary_RejectsBadDateRange(t *testing.T) {
 		})
 	}
 }
+
+// ----- Export (TSL 2.9: 25 frames) -----
+
+// The export filter as the repository must receive it: sort date and order desc filled in.
+func exportDefaults(f entities.ExportFilter) entities.ExportFilter {
+	f.Sort, f.Order = entities.SortByDate, entities.Desc
+	return f
+}
+
+// Frames F1, F2, F3, F6 with R1: the rows reach yield in order, the repository gets the normalised filter and the limit.
+func TestExport_StreamsRowsToYield(t *testing.T) {
+	salary := entities.Transaction{ID: 1, Amount: 5000, Type: entities.Income}
+	lunch := entities.Transaction{ID: 2, Amount: 1250, Type: entities.Expense}
+
+	tests := []struct {
+		name   string
+		filter entities.ExportFilter
+	}{
+		{name: "F1 no filter", filter: entities.ExportFilter{}},
+		{name: "F2 filter income", filter: entities.ExportFilter{Type: entities.Income}},
+		{name: "F3 filter expense", filter: entities.ExportFilter{Type: entities.Expense}},
+		{name: "F6 category filter only", filter: entities.ExportFilter{CategoryID: 5}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{exportCount: 2, streamRows: []entities.Transaction{salary, lunch}}
+			svc := NewTransactionService(repo, &fakeCategoryGetter{}, WithMaxExportRows(3))
+
+			var got []entities.Transaction
+			err := svc.Export(context.Background(), 7, tc.filter, func(tx entities.Transaction) error {
+				got = append(got, tx)
+				return nil
+			})
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !slices.Equal(got, []entities.Transaction{salary, lunch}) {
+				t.Errorf("yield received %+v, want the 2 rows in order", got)
+			}
+			want := exportDefaults(tc.filter)
+			if repo.gotCountFilter != want || repo.gotStreamFilter != want {
+				t.Errorf("count got %+v, stream got %+v, want both %+v", repo.gotCountFilter, repo.gotStreamFilter, want)
+			}
+			if repo.gotUserID != 7 {
+				t.Errorf("repository got userID %d, want 7", repo.gotUserID)
+			}
+			if repo.countCalls != 1 || repo.streamCalls != 1 || repo.gotStreamLimit != 3 {
+				t.Errorf("count calls %d, stream calls %d, limit %d; want 1, 1, 3", repo.countCalls, repo.streamCalls, repo.gotStreamLimit)
+			}
+		})
+	}
+}
+
+// Frames S, O, D, W that are valid: the repository receives the filter after the defaults and the trimming.
+func TestExport_NormalisesFilter(t *testing.T) {
+	long := strings.Repeat("a", 100)
+	tests := []struct {
+		name   string
+		filter entities.ExportFilter
+		want   entities.ExportFilter // what the repository must receive
+	}{
+		{name: "S2 sort by amount", filter: entities.ExportFilter{Sort: entities.SortByAmount}, want: entities.ExportFilter{Sort: "amount", Order: "desc"}},
+		{name: "O2 order asc", filter: entities.ExportFilter{Order: entities.Asc}, want: entities.ExportFilter{Sort: "date", Order: "asc"}},
+		{name: "D2 only from", filter: entities.ExportFilter{From: "2026-01-01"}, want: exportDefaults(entities.ExportFilter{From: "2026-01-01"})},
+		{name: "D3 only to", filter: entities.ExportFilter{To: "2026-01-31"}, want: exportDefaults(entities.ExportFilter{To: "2026-01-31"})},
+		{name: "D4 from and to are the same day", filter: entities.ExportFilter{From: "2026-01-15", To: "2026-01-15"}, want: exportDefaults(entities.ExportFilter{From: "2026-01-15", To: "2026-01-15"})},
+		{name: "W2 keyword is trimmed", filter: entities.ExportFilter{Keyword: "  taxi  "}, want: exportDefaults(entities.ExportFilter{Keyword: "taxi"})},
+		{name: "W3 keyword with only spaces", filter: entities.ExportFilter{Keyword: "   "}, want: exportDefaults(entities.ExportFilter{})},
+		{name: "W4 keyword of 100 characters", filter: entities.ExportFilter{Keyword: long}, want: exportDefaults(entities.ExportFilter{Keyword: long})},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{}
+			svc := NewTransactionService(repo, &fakeCategoryGetter{})
+
+			err := svc.Export(context.Background(), 7, tc.filter, func(entities.Transaction) error { return nil })
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if repo.gotCountFilter != tc.want || repo.gotStreamFilter != tc.want {
+				t.Errorf("count got %+v, stream got %+v, want both %+v", repo.gotCountFilter, repo.gotStreamFilter, tc.want)
+			}
+		})
+	}
+}
+
+// Frames F, S, O, D, W that are errors: a ValidationError, and the repository is not called at all.
+func TestExport_RejectsBadFilter(t *testing.T) {
+	tests := []struct {
+		name    string
+		filter  entities.ExportFilter
+		wantErr string
+	}{
+		{name: "F4 unknown type", filter: entities.ExportFilter{Type: "transfer"}, wantErr: "type must be 'income' or 'expense'"},
+		{name: "F5 wrong case type", filter: entities.ExportFilter{Type: "Income"}, wantErr: "type must be 'income' or 'expense'"},
+		{name: "S3 unknown sort", filter: entities.ExportFilter{Sort: "name"}, wantErr: "sort must be 'date' or 'amount'"},
+		{name: "O3 unknown order", filter: entities.ExportFilter{Order: "up"}, wantErr: "order must be 'asc' or 'desc'"},
+		{name: "D5 from is not a day", filter: entities.ExportFilter{From: "2026-1-5"}, wantErr: "from must be a real day in the form YYYY-MM-DD"},
+		{name: "D6 to is not a real day", filter: entities.ExportFilter{To: "2026-02-30"}, wantErr: "to must be a real day in the form YYYY-MM-DD"},
+		{name: "D7 from later than to", filter: entities.ExportFilter{From: "2026-02-01", To: "2026-01-31"}, wantErr: "from must not be after to"},
+		{name: "W5 keyword of 101 characters", filter: entities.ExportFilter{Keyword: strings.Repeat("a", 101)}, wantErr: "keyword must be at most 100 characters"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{}
+			svc := NewTransactionService(repo, &fakeCategoryGetter{})
+			yielded := 0
+
+			err := svc.Export(context.Background(), 7, tc.filter, func(entities.Transaction) error { yielded++; return nil })
+
+			var ve *entities.ValidationError
+			if !errors.As(err, &ve) {
+				t.Fatalf("expected a ValidationError, received %v", err)
+			}
+			if ve.Message != tc.wantErr {
+				t.Errorf("error message = %q, want %q", ve.Message, tc.wantErr)
+			}
+			if repo.countCalls != 0 || repo.streamCalls != 0 || yielded != 0 {
+				t.Errorf("count calls %d, stream calls %d, yield calls %d; want all 0", repo.countCalls, repo.streamCalls, yielded)
+			}
+		})
+	}
+}
+
+// Frames R2, R3, R4: the row limit.
+func TestExport_RowLimit(t *testing.T) {
+	tests := []struct {
+		name      string
+		opts      []Option
+		count     int
+		wantErr   string // "" = allowed
+		wantLimit int    // what Stream must receive when allowed
+	}{
+		{name: "R2 exactly the limit is allowed", opts: []Option{WithMaxExportRows(3)}, count: 3, wantLimit: 3},
+		{name: "R3 one more than the limit", opts: []Option{WithMaxExportRows(3)}, count: 4, wantErr: "too many rows to export (max 3), narrow the filters"},
+		{name: "R4 one more than the default limit", count: 100_001, wantErr: "too many rows to export (max 100000), narrow the filters"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeTransactionRepo{exportCount: tc.count}
+			svc := NewTransactionService(repo, &fakeCategoryGetter{}, tc.opts...)
+
+			err := svc.Export(context.Background(), 7, entities.ExportFilter{}, func(entities.Transaction) error { return nil })
+
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if repo.streamCalls != 1 || repo.gotStreamLimit != tc.wantLimit {
+					t.Errorf("stream calls %d, limit %d; want 1, %d", repo.streamCalls, repo.gotStreamLimit, tc.wantLimit)
+				}
+				return
+			}
+			var ve *entities.ValidationError
+			if !errors.As(err, &ve) {
+				t.Fatalf("expected a ValidationError, received %v", err)
+			}
+			if ve.Message != tc.wantErr {
+				t.Errorf("error message = %q, want %q", ve.Message, tc.wantErr)
+			}
+			if repo.streamCalls != 0 {
+				t.Errorf("stream was called %d times, want 0", repo.streamCalls)
+			}
+		})
+	}
+}
+
+// Frame C1: Count fails, nothing is streamed.
+func TestExport_CountErrorIsReturned(t *testing.T) {
+	repo := &fakeTransactionRepo{countErr: errBoom}
+	svc := NewTransactionService(repo, &fakeCategoryGetter{})
+
+	err := svc.Export(context.Background(), 7, entities.ExportFilter{}, func(entities.Transaction) error { return nil })
+
+	if !errors.Is(err, errBoom) {
+		t.Fatalf("error = %v, want %v", err, errBoom)
+	}
+	if repo.streamCalls != 0 {
+		t.Errorf("stream was called %d times, want 0", repo.streamCalls)
+	}
+}
+
+// Frame T1: Stream fails, the error is returned unchanged.
+func TestExport_StreamErrorIsReturned(t *testing.T) {
+	repo := &fakeTransactionRepo{exportCount: 1, streamErr: errBoom}
+	svc := NewTransactionService(repo, &fakeCategoryGetter{})
+
+	err := svc.Export(context.Background(), 7, entities.ExportFilter{}, func(entities.Transaction) error { return nil })
+
+	if !errors.Is(err, errBoom) {
+		t.Fatalf("error = %v, want %v", err, errBoom)
+	}
+}

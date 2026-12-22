@@ -33,6 +33,43 @@ type fakeTransactionRepo struct {
 	gotFilter entities.ListFilter
 
 	gotSummaryFilter entities.SummaryFilter
+
+	// Export: Count and Stream have their own fields, so a test can see each call
+	exportCount     int                    // what Count returns on success
+	countErr        error                  // makes Count fail
+	streamRows      []entities.Transaction // what Stream gives to yield
+	streamErr       error                  // makes Stream fail
+	countCalls      int
+	streamCalls     int
+	gotCountFilter  entities.ExportFilter
+	gotStreamFilter entities.ExportFilter
+	gotStreamLimit  int
+}
+
+func (f *fakeTransactionRepo) Count(ctx context.Context, userID int64, filter entities.ExportFilter) (int, error) {
+	f.countCalls++
+	f.gotUserID = userID
+	f.gotCountFilter = filter
+	return f.exportCount, f.countErr
+}
+
+func (f *fakeTransactionRepo) Stream(
+	ctx context.Context,
+	userID int64,
+	filter entities.ExportFilter,
+	limit int,
+	yield func(entities.Transaction) error,
+) error {
+	f.streamCalls++
+	f.gotUserID = userID
+	f.gotStreamFilter = filter
+	f.gotStreamLimit = limit
+	for _, t := range f.streamRows {
+		if err := yield(t); err != nil {
+			return err
+		}
+	}
+	return f.streamErr
 }
 
 func (f *fakeTransactionRepo) Create(ctx context.Context, userID int64, in entities.Input) (entities.Transaction, error) {
