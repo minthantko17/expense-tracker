@@ -116,18 +116,22 @@ All the errors above are `*entities.ValidationError`.
 
 ### Export(userID, filter, yield)
 
-Gives **every** transaction that matches the filter to the `yield` function, one at a time (for the CSV export). There is no paging: `ExportFilter` has no `page` or `size`. Checks run in the order below, the **first** problem found is returned, and neither `Count` nor `Stream` is called.
+Gives **every** transaction of the user that matches the filter to the `yield` function, one at a time, in the order of the filter's `sort` and `order` (for the CSV export). Nothing is collected in memory. Checks run in the order below, the **first** problem found is returned, and when a check fails neither `Count` nor `Stream` is called.
 
 1. If `filter.Type` is anything other than empty, `income` or `expense`: error `type must be 'income' or 'expense'`.
-2. Date range: the same rules and messages as `List` (step 2).
-3. Keyword: trimmed and checked like `List` (step 3): error `keyword must be at most 100 characters`; only spaces means no search.
-4. Sorting: an empty `sort` becomes `date`, an empty `order` becomes `desc`. `sort` must be `date` or `amount` (error `sort must be 'date' or 'amount'`), `order` must be `asc` or `desc` (error `order must be 'asc' or 'desc'`).
+2. Date range (`filter.From`, `filter.To`, both optional, both ends included):
+   - a value that is not a real day written as `YYYY-MM-DD`: error `from must be a real day in the form YYYY-MM-DD` (or `to must be ...`);
+   - `from` later than `to`: error `from must not be after to`. (The same day for both is allowed.)
+3. Remove spaces at the start and end of `filter.Keyword`. If it is longer than 100 characters: error `keyword must be at most 100 characters`. A keyword that is only spaces becomes empty, which means no search.
+4. Sorting: an empty `sort` becomes `date`, an empty `order` becomes `desc`. Then:
+   - `sort` must be `date` or `amount`: error `sort must be 'date' or 'amount'`;
+   - `order` must be `asc` or `desc`: error `order must be 'asc' or 'desc'`.
 5. Ask the repository to count the rows that match (`Count`, with the **normalised** filter). If it fails, return its error unchanged. Nothing is streamed.
 6. If the count is more than the limit (100,000 by default, `WithMaxExportRows` changes it): error `too many rows to export (max 100000), narrow the filters`. Nothing is streamed. A count equal to the limit is allowed.
 7. Otherwise call `Stream` with the normalised filter, the limit and `yield`, and return its error unchanged. (The repository gives the rows to `yield` in order. An error from `yield` stops the reading and is returned.)
 8. Steps 1 to 6 finish before the first call of `yield`. So an error returned **without** any call of `yield` means nothing was exported yet. The gateway relies on this to send a normal error response.
 
-The errors of steps 1 to 4 and 6 are `*entities.ValidationError`. The service does not check `CategoryID` (same as `List`).
+The errors of steps 1 to 4 and 6 are `*entities.ValidationError`. The service does not check `CategoryID`: the gateway rejects ids that are not positive, and an unknown id simply matches nothing. `ExportFilter` has no `page` or `size`, so there is nothing to check or default for them.
 
 ### Not this service's job (do not test here)
 

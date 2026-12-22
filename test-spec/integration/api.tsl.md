@@ -73,6 +73,7 @@ Every `/transactions` and `/categories` route needs the header `Authorization: B
 | `PUT /transactions/{id}` | 200 the changed transaction |
 | `DELETE /transactions/{id}` | 204, no body |
 | `GET /transactions/summary?from=&to=` | 200 `{total_income, total_expense, balance, by_category}` (balance = income - expense). `by_category` is a list of `{id, name, type, is_archived, total, count}`, one for each category that has transactions in the range (`[]` when none) |
+| `GET /transactions/export?type=&category_id=&from=&to=&keyword=&sort=&order=` | 200 a CSV file (`text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="transactions-<UTC date>.csv"`, `Cache-Control: no-store`). It starts with a UTF-8 BOM, then the header row `date,type,category,amount,note`, then one line for every transaction of the caller that matches the filters (the same filters and the same messages as the list; `page` and `size` are ignored). The amount is a decimal number (`12.50`). A text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in front. No row gives the header row only. More than 100,000 matching rows is a 400 `too many rows to export (max 100000), narrow the filters` |
 | `GET /categories?type=&include_archived=` | 200 a list: the built-in categories first, then the caller's own. Archived ones only with `include_archived=true`. Never an `user_id` field |
 | `POST /categories` | 201 the category. The owner is always the caller. If the caller has an archived category with that name and type, it is restored instead (same id) |
 | `PATCH /categories/{id}` | 200 the renamed category (only `name` is accepted) |
@@ -167,7 +168,7 @@ Extra checks:
 
 Frames: O1xS1, O1xS2, O2 = **3**
 
-### 2.5 The auth guard on the protected routes (17 frames)
+### 2.5 The auth guard on the protected routes (18 frames)
 
 ```
 Parameter: Route
@@ -183,6 +184,7 @@ Parameter: Route
     Q9  PATCH  /categories/{id}
     Q10 DELETE /categories/{id}
     Q11 POST   /categories/{id}/restore
+    Q12 GET    /transactions/export
 
 Parameter: Authorization header
   Category: State
@@ -196,11 +198,11 @@ Parameter: Authorization header
     T8  a refresh token sent as an access token                [error] [single]  -> 401 "invalid or expired token"
 ```
 
-T2 is tried on **every** route (Q1 to Q11), to prove that no route is left open. T3 to T8 are tried on one route only (Q2), because the middleware is the same for all routes.
+T2 is tried on **every** route (Q1 to Q12), to prove that no route is left open. T3 to T8 are tried on one route only (Q2), because the middleware is the same for all routes.
 
 Extra check on every frame: the response has the header `WWW-Authenticate: Bearer`.
 
-Frames: T2 x Q1..Q11 = 11, T3..T8 on Q2 = 6 → **17**
+Frames: T2 x Q1..Q12 = 12, T3..T8 on Q2 = 6 → **18**
 
 ### 2.6 POST /transactions (11 frames)
 
@@ -231,7 +233,7 @@ Extra checks:
 
 Frames: **11**
 
-### 2.7 GET /transactions (18 frames)
+### 2.7 GET /transactions (19 frames)
 
 The rules behind each query value (ranges, defaults, the SQL) are tested in the service and repository tests. Here every parameter is tested once to show that it reaches them, and that a bad value is a 400 with the right message.
 
@@ -513,6 +515,70 @@ No seeding by SQL for the categories: this test shows that the category endpoint
 
 Frames: **1**
 
+### 2.20 GET /transactions/export (18 frames)
+
+The rules behind each filter value (ranges, defaults, the SQL) are tested in the service and repository tests. Here every filter is tested once to show that it reaches them, and that a bad value is a 400 with the same message as the list. The file format rules (BOM, quoting, `'` prefix, decimal amount) are unit tested in `export.tsl.md`. Here only a few frames show that the whole file comes out right through the real handler.
+
+```
+Environment: the caller's transactions
+  Category: Rows
+    L1  the caller has none, but another user has some         [property empty]
+    L2  the caller has income and expense rows on different days, and another user has some too    [property hasRows]
+    L3  rows with text that needs care: a non-English note, a note with a comma, a quote and a line break,
+        a note that starts with "=", and a category named with "="   [single]
+
+Parameter: query "type"
+  Category: Value
+    Y1  absent                                                 [if hasRows]
+    Y2  "income"                                               [single] [if hasRows]
+    Y3  "bonus" (not a valid type)                             [error]  -> 400 "type must be 'income' or 'expense'" (service's message)
+
+Parameter: query "category_id"
+  Category: Value
+    X2  the id of one of the caller's categories, used by some of the rows   [single] [if hasRows]
+    X3  "abc" (not a number)                                   [error] [single]  -> 400 "invalid category_id"
+
+Parameter: query "page" and "size"
+  Category: Value
+    P1  page=0&size=1 (values the list would refuse or cut)   [single] [if hasRows]  -> ignored: every row is in the file
+
+Parameter: query "sort" and "order"
+  Category: Value
+    S1  sort=amount&order=asc                                  [single] [if hasRows]  -> smallest amount first
+    S2  sort=name                                              [error] [single]  -> 400 "sort must be 'date' or 'amount'" (service's message)
+    S3  order=up                                               [error] [single]  -> 400 "order must be 'asc' or 'desc'" (service's message)
+
+Parameter: query "from" and "to"
+  Category: Value
+    D1  from=2026-01-15&to=2026-01-31                          [single] [if hasRows]  -> only the rows of those days, both days included
+    D2  from=2026-1-5                                          [error] [single]  -> 400 "from must be a real day in the form YYYY-MM-DD" (service's message)
+    D3  from after to                                          [error] [single]  -> 400 "from must not be after to" (service's message)
+
+Parameter: query "keyword"
+  Category: Value
+    W1  keyword=taxi (matches one note, in another case)       [single] [if hasRows]  -> only that row
+    W2  a keyword of 101 characters                            [error] [single]  -> 400 "keyword must be at most 100 characters" (service's message)
+
+Environment: the size of the result
+  Category: Row count
+    M1  100,001 matching rows, then 100,000 after one is deleted   [single]  -> 400 "too many rows to export (max 100000), narrow the filters" first, then 200 with 100,000 data lines
+
+Environment: the client connection
+  Category: Connection
+    N1  the client's connection fails in the middle of the file    [error] [single]  -> the handler aborts (panic with http.ErrAbortHandler), it does not end as a normal response
+```
+
+Extra checks:
+- **L2 x Y1:** 200 with the headers `Content-Type: text/csv; charset=utf-8`, `Content-Disposition` (a `transactions-<date>.csv` name) and `Cache-Control: no-store`. The body starts with the BOM, then the header row, then only the caller's rows, newest day first, with the amount as a decimal (`12.50`). The route is not read as `/transactions/{id}` (no "invalid id" error).
+- **L1:** 200 and the file is the BOM and the header row only.
+- **L3:** the file reads back (with a CSV reader) to the right values: the comma, the quote and the line break are kept, the Burmese note is the same, and the cells that start with `=` come out with a `'` in front.
+- **Y2, X2, D1, W1, S1:** the lines are those of the expected rows only, in the expected order.
+- **Every error frame:** the body is `{"error": "..."}` with the message above, and the headers are not the CSV ones (the file never started).
+- **M1:** the 100,001 rows are added by one SQL statement (inserting one by one is too slow). This is the heaviest test of the export (about 3 seconds). It also shows that the limit counts the rows that match, and that exactly 100,000 is allowed.
+- **N1:** the handler is called with a response writer that stops accepting bytes after the BOM. The test needs enough rows to fill the CSV buffer (about 4 KB), so 300 rows are added by one SQL statement.
+
+Frames: L1, L2xY1, L3 = 3, Y2, Y3, X2, X3, P1 = 5, S1 S2 S3 = 3, D1 D2 D3 = 3, W1 W2 = 2, M1, N1 = 2 = **18**
+
 ---
 
 ## 3. Frame count
@@ -523,9 +589,9 @@ Frames: **1**
 | 2.2 login | 4 |
 | 2.3 refresh | 4 |
 | 2.4 logout | 3 |
-| 2.5 auth guard | 17 |
+| 2.5 auth guard | 18 |
 | 2.6 create | 11 |
-| 2.7 list | 18 |
+| 2.7 list | 19 |
 | 2.8 get | 5 |
 | 2.9 update | 7 |
 | 2.10 delete | 4 |
@@ -538,4 +604,5 @@ Frames: **1**
 | 2.17 categories: delete | 4 |
 | 2.18 categories: restore | 4 |
 | 2.19 category lifecycle | 1 |
-| **Total** | **117** |
+| 2.20 export | 18 |
+| **Total** | **137** |
