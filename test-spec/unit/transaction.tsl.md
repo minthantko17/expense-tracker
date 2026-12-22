@@ -86,12 +86,12 @@ Returns one **page** of the user's transactions. Checks run in the order below, 
 3. Remove spaces at the start and end of `filter.Keyword`. If it is longer than 100 characters: error `keyword must be at most 100 characters`. A keyword that is only spaces becomes empty, which means no search.
 4. Defaults: `size` 0 becomes 20, an empty `sort` becomes `date`, an empty `order` becomes `desc`.
 5. Paging and sorting values:
-   - `page` must be between 0 and 1,000,000: error `page must be between 0 and 1000000`;
+   - `page` must be between 1 and 1,000,000 (pages count from 1; the service does not default it, the gateway sends 1 when the client gives none): error `page must be between 1 and 1000000`;
    - `size` must be between 1 and 100: error `size must be between 1 and 100`;
    - `sort` must be `date` or `amount`: error `sort must be 'date' or 'amount'`;
    - `order` must be `asc` or `desc`: error `order must be 'asc' or 'desc'`.
 6. The repository receives the **normalised** filter (trimmed keyword, defaults filled in, the rest unchanged, including `CategoryID`). The service does not check `CategoryID` (the gateway rejects ids that are not positive, and an unknown id simply matches nothing).
-7. The repository returns the items of the page and `total` (all the rows that match). The service returns them as a page: same items in the same order, `page` and `size` as used, `total`, `total_pages` (rounded up, 0 when there is no row), `is_first` (page is 0) and `is_last` (no page after this one). An empty list is not an error and `items` is `[]`, never null.
+7. The repository returns the items of the page and `total` (all the rows that match). The service returns them as a page: same items in the same order, `page` and `size` as used, `total`, `total_pages` (rounded up, 0 when there is no row), `is_first` (page is 1) and `is_last` (no page after this one). An empty list is not an error and `items` is `[]`, never null.
 8. If the repository fails, return its error unchanged (and an empty page).
 
 All the errors above are `*entities.ValidationError`.
@@ -113,6 +113,25 @@ All the errors above are `*entities.ValidationError`.
 3. Set `Balance = TotalIncome - TotalExpense`. The service always calculates this itself and ignores any balance the repository sent. Balance can be negative.
 4. `ByCategory` is returned as the repository gave it (same rows, same order).
 5. If the repository fails, return its error unchanged (and an empty summary).
+
+### Export(userID, filter, yield)
+
+Gives **every** transaction of the user that matches the filter to the `yield` function, one at a time, in the order of the filter's `sort` and `order` (for the CSV export). Nothing is collected in memory. Checks run in the order below, the **first** problem found is returned, and when a check fails neither `Count` nor `Stream` is called.
+
+1. If `filter.Type` is anything other than empty, `income` or `expense`: error `type must be 'income' or 'expense'`.
+2. Date range (`filter.From`, `filter.To`, both optional, both ends included):
+   - a value that is not a real day written as `YYYY-MM-DD`: error `from must be a real day in the form YYYY-MM-DD` (or `to must be ...`);
+   - `from` later than `to`: error `from must not be after to`. (The same day for both is allowed.)
+3. Remove spaces at the start and end of `filter.Keyword`. If it is longer than 100 characters: error `keyword must be at most 100 characters`. A keyword that is only spaces becomes empty, which means no search.
+4. Sorting: an empty `sort` becomes `date`, an empty `order` becomes `desc`. Then:
+   - `sort` must be `date` or `amount`: error `sort must be 'date' or 'amount'`;
+   - `order` must be `asc` or `desc`: error `order must be 'asc' or 'desc'`.
+5. Ask the repository to count the rows that match (`Count`, with the **normalised** filter). If it fails, return its error unchanged. Nothing is streamed.
+6. If the count is more than the limit (100,000 by default, `WithMaxExportRows` changes it): error `too many rows to export (max 100000), narrow the filters`. Nothing is streamed. A count equal to the limit is allowed.
+7. Otherwise call `Stream` with the normalised filter, the limit and `yield`, and return its error unchanged. (The repository gives the rows to `yield` in order. An error from `yield` stops the reading and is returned.)
+8. Steps 1 to 6 finish before the first call of `yield`. So an error returned **without** any call of `yield` means nothing was exported yet. The gateway relies on this to send a normal error response.
+
+The errors of steps 1 to 4 and 6 are `*entities.ValidationError`. The service does not check `CategoryID`: the gateway rejects ids that are not positive, and an unknown id simply matches nothing. `ExportFilter` has no `page` or `size`, so there is nothing to check or default for them.
 
 ### Not this service's job (do not test here)
 
@@ -261,7 +280,7 @@ Extra checks: `checkCategory` receives the **current** transaction's category id
 
 ### 2.4 List
 
-Every frame uses the typical value of the categories it does not mention: no category, no dates, no keyword, `page` 0, `size` 0 (default), `sort` and `order` empty (defaults).
+Every frame uses the typical value of the categories it does not mention: no category, no dates, no keyword, `page` 1, `size` 0 (default), `sort` and `order` empty (defaults).
 
 ```
 Parameter: Filter type
@@ -275,11 +294,12 @@ Parameter: Filter type
 
 Parameter: Page number
   Category: Page
-    G1  0 (the default)
+    G1  1 (first page)
     G2  2                                     [single]  (passed to the repository unchanged)
     G3  1,000,000 (largest allowed)           [single]
-    G4  -1                                    [error]   -> "page must be between 0 and 1000000"
-    G5  1,000,001                             [error]   -> same
+    G4  0                                     [error]   -> "page must be between 1 and 1000000"
+    G5  -1                                    [error]   -> same
+    G6  1,000,001                             [error]   -> same
 
 Parameter: Page size
   Category: Size
@@ -325,22 +345,22 @@ Environment: Repository
     R3  fails with an error, e.g. errBoom     [error]           -> same error returned, empty page
 
   Category: Page numbers in the result
-    V1  one page only (page 0, size 20, total 2)
-    V2  a page in the middle (page 1, size 20, total 45)   [single]  -> total_pages 3, not first, not last
-    V3  the last page (page 2, size 20, total 45)          [single]  -> total_pages 3, not first, is last
+    V1  one page only (page 1, size 20, total 2)
+    V2  a page in the middle (page 2, size 20, total 45)   [single]  -> total_pages 3, not first, not last
+    V3  the last page (page 3, size 20, total 45)          [single]  -> total_pages 3, not first, is last
 ```
 
 Oracle (besides the common one): the repository received the filter **after** the defaults and the trimming. The page returned has the same `page` and `size`, and the `total` of the repository.
 
 | Frames | Count |
 |---|---|
-| {F1, F2, F3} x R1 x V1 (normal; also checks the defaults Z1, S1, O1, G1) | 3 |
+| {F1, F2, F3} x R1 x V1 (normal; also checks the defaults Z1, S1, O1, and that G1 passes unchanged) | 3 |
 | F6 `[single]` | 1 |
 | R2 `[single]` (total 0: total_pages 0, first and last) | 1 |
 | R3 `[error]` | 1 |
 | F4, F5 `[error]` | 2 |
 | G2, G3 `[single]` | 2 |
-| G4, G5 `[error]` | 2 |
+| G4, G5, G6 `[error]` | 3 |
 | Z2, Z3, Z4 `[single]` | 3 |
 | Z5, Z6 `[error]` | 2 |
 | S2, O2 `[single]` | 2 |
@@ -350,7 +370,7 @@ Oracle (besides the common one): the repository received the filter **after** th
 | W2, W3, W4 `[single]` | 3 |
 | W5 `[error]` | 1 |
 | V2, V3 `[single]` | 2 |
-| **Total** | **33** |
+| **Total** | **34** |
 
 Without `[single]` and `[error]` the full product would be far too large (6 x 5 x 6 x 3 x 3 x 7 x 5 x ... frames), which is why each special value is tested once.
 
@@ -472,6 +492,87 @@ Oracle for C1: the category lookup is **not** called. For every other frame it i
 
 Not tested on purpose (same code path as a frame above): negative ids, other lookup errors, archived category on a new transaction, switching to another active category, and the order of the type and archived rules.
 
+### 2.9 Export
+
+Every frame uses the typical value of the categories it does not mention: no category, no dates, no keyword, `sort` and `order` empty (defaults), a repository that counts 2 rows and streams them, and the default limit (100,000).
+
+The filter rules are the same as `List` (2.4), so the frames use the same ids and messages. The paging frames (G, Z) do not exist here.
+
+```
+Parameter: Filter type
+  Category: Filter type
+    F1  empty (no filter)                     [property validFilter]
+    F2  income                                [property validFilter]
+    F3  expense                               [property validFilter]
+    F4  unknown, e.g. "transfer"              [error]   -> ValidationError, Count and Stream not called
+    F5  wrong case, "Income"                  [error]   -> same
+    F6  no type, but a category id (e.g. 5)   [single]  (the repository must receive category id 5)
+
+Parameter: Sorting
+  Category: Sort
+    S1  empty                                 (the repository must receive "date")
+    S2  amount                                [single]
+    S3  unknown, e.g. "name"                  [error]   -> "sort must be 'date' or 'amount'"
+  Category: Order
+    O1  empty                                 (the repository must receive "desc")
+    O2  asc                                   [single]
+    O3  unknown, e.g. "up"                    [error]   -> "order must be 'asc' or 'desc'"
+
+Parameter: Date range
+  Category: From and to
+    D1  none
+    D2  only from                             [single]  (passed unchanged)
+    D3  only to                               [single]
+    D4  from and to are the same day          [single]  (allowed)
+    D5  from is not a day, e.g. "2026-1-5"    [error]   -> "from must be a real day in the form YYYY-MM-DD"
+    D6  to is not a real day, "2026-02-30"    [error]   -> "to must be a real day in the form YYYY-MM-DD"
+    D7  from later than to                    [error]   -> "from must not be after to"
+
+Parameter: Keyword
+  Category: Keyword
+    W1  none
+    W2  "  taxi  " (spaces around)            [single]  (the repository must receive "taxi")
+    W3  only spaces                           [single]  (the repository must receive "", no search)
+    W4  exactly 100 characters                [single]
+    W5  101 characters                        [error]   -> "keyword must be at most 100 characters"
+
+Environment: Repository
+  Category: Row count (limit 3 in the tests, via WithMaxExportRows)
+    R1  fewer rows than the limit             [if validFilter]  (the rows reach yield in the same order; Stream gets the limit)
+    R2  exactly the limit                     [single]          (allowed)
+    R3  one more than the limit               [error]           -> "too many rows to export (max 3), narrow the filters", Stream not called
+    R4  one more than the default limit       [single][error]   -> "... (max 100000) ...": the default limit is 100,000
+  Category: Count result
+    C1  fails with an error, e.g. errBoom     [error]           -> same error returned, Stream not called
+  Category: Stream result
+    T1  fails with an error, e.g. errBoom     [error]           -> same error returned
+```
+
+Oracle (besides the common one): `Count` and `Stream` received the filter **after** the defaults and the trimming (the same filter for both), the user's id, and `Stream` received the limit. When the filter is rejected, neither is called.
+
+| Frames | Count |
+|---|---|
+| {F1, F2, F3} x R1 (normal; also checks the defaults S1, O1, D1, W1) | 3 |
+| F6 `[single]` | 1 |
+| F4, F5 `[error]` | 2 |
+| S2, O2 `[single]` | 2 |
+| S3, O3 `[error]` | 2 |
+| D2, D3, D4 `[single]` | 3 |
+| D5, D6, D7 `[error]` | 3 |
+| W2, W3, W4 `[single]` | 3 |
+| W5 `[error]` | 1 |
+| R2 `[single]` | 1 |
+| R3 `[error]` | 1 |
+| R4 `[single][error]` | 1 |
+| C1 `[error]` | 1 |
+| T1 `[error]` | 1 |
+| **Total** | **25** |
+
+Not tested here on purpose:
+- The SQL (`WHERE`, `ORDER BY`, `LIMIT`) and `COUNT`: repository integration test.
+- That an error from `yield` stops the reading: the repository's loop (integration test).
+- The CSV file, the headers and the abort when the client disappears: `export.tsl.md` and the API integration test.
+
 ---
 
 ## 3. Frame count
@@ -482,8 +583,9 @@ Not tested on purpose (same code path as a frame above): negative ids, other loo
 | checkCategory | 6 |
 | Create | 5 |
 | Update | 7 |
-| List | 33 |
+| List | 34 |
 | GetByID | 3 |
 | Delete | 3 |
 | Summary | 13 |
-| **Total** | **93** |
+| Export | 25 |
+| **Total** | **119** |

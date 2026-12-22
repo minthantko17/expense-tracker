@@ -61,7 +61,7 @@ Returns **one page** of this user's rows and `total`, the number of rows that ma
   - `date` (the default): `date`, then `created_at` descending, then `id` descending
   - `amount`: `amount`, then `date` descending, then `created_at` descending, then `id` descending
   - `Order` asc or desc only turns the first column. The tie-breakers always go newest first, so the order is the same on every call
-- Page: `Size` rows, starting at row `Page * Size` (pages count from 0). A page past the end is an empty list. `total` does not depend on the page
+- Page: `Size` rows, starting at row `(Page - 1) * Size` (pages count from 1). A page past the end is an empty list. `total` does not depend on the page
 - if there is nothing to return, return an empty list (not `nil`), total 0 and no error
 
 ### Update(userID, id, input)
@@ -80,6 +80,33 @@ Adds up this user's rows per category, only the rows whose `date` is in the filt
 - `TotalIncome` is the sum of the rows of income categories and `TotalExpense` of expense categories. If there are none of a kind, that total is 0. The totals are the sums of the listed rows, so they always agree
 - `ByCategory` is an empty list (not `nil`) when there is nothing to add up
 - Other users' rows are not counted. `Balance` is **not** set here (the service calculates it)
+
+### Count(userID, filter)
+
+Returns how many of this user's rows match the filter, as one number. The export asks for it first, to refuse a file that would be too big before anything is written. The filter is an `ExportFilter`. The service has already checked it, so the repository only builds the SQL.
+- Only this user's rows are counted. Another user's rows are never counted
+- Filters (all optional, all combined with AND):
+  - `Type` empty: both types. `income` or `expense`: only that type
+  - `CategoryID` not 0: only rows of that category
+  - `From` / `To` (`YYYY-MM-DD`): only rows whose `date` is on or after `From` and on or before `To`. Both days are included
+  - `Keyword`: only rows whose note **or** category name contains the text. Not case-sensitive (and not accent-sensitive, from the column collation). `%`, `_` and `\` in the keyword are normal characters, not wildcards. A row that matches in both the note and the category name is counted once
+- `Sort` and `Order` do not change the number. There is no paging: every matching row is counted
+- No matching rows: 0 and no error
+
+### Stream(userID, filter, limit, yield)
+
+Reads this user's matching rows from the database one at a time and gives each one to the `yield` function, instead of returning a list. A big export is never kept in memory. The filter is an `ExportFilter`.
+- Which rows: this user's rows that match the filter. The filter rules are the same as in `Count` above (`Type`, `CategoryID`, `From`, `To`, `Keyword`, all combined with AND). Another user's rows are never given
+- What each row has: `id`, `amount`, `type`, `date` as text `YYYY-MM-DD`, `note`, `created_at`, and its category as `Category{ID, Name, IsArchived}`. `IsArchived` is true for an archived category: a row keeps showing its category after it is archived
+- Order: by `Sort` and `Order`
+  - `date` (the default): `date`, then `created_at` descending, then `id` descending
+  - `amount`: `amount`, then `date` descending, then `created_at` descending, then `id` descending
+  - `Order` asc or desc only turns the first column. The tie-breakers always go newest first, so the order is the same on every call
+- `limit`: at most `limit` rows are given. If there are more matching rows, the first `limit` of the order above are given
+- Stopping early:
+  - if `yield` returns an error, the reading stops at once (`yield` is not called again) and `Stream` returns that same error
+  - if the context is cancelled (for example the client went away), `Stream` returns an error that matches `context.Canceled`
+- No matching rows: `yield` is never called, and there is no error
 
 ### Not tested here
 
@@ -159,7 +186,7 @@ Frames: G1 x O1 x A1 = 1, G1 x O2 `[single]` 1, G1 x A2 `[single]` 1, G2 1, G3 1
 
 ### 2.3 List
 
-Every frame uses the typical value of the categories it does not mention: no filter, default sort (`date`, newest first), page 0 with a size large enough for all the rows.
+Every frame uses the typical value of the categories it does not mention: no filter, default sort (`date`, newest first), page 1 with a size large enough for all the rows.
 
 ```
 Environment: Transactions table
@@ -208,14 +235,14 @@ Parameter: filter
     S5  amount, asc, two rows with the same amount on different days   [single] -> the newer day first
 
   Category: Page (5 rows, size 2)
-    P1  page 0                                                 [single] -> rows 1 and 2, total 5
-    P2  page 1                                                 [single] -> rows 3 and 4, total 5
-    P3  page 2                                                 [single] -> row 5 only, total 5
-    P4  page 3 (past the end)                                  [single] -> empty list, total still 5
-    P5  type filter + page 0, size 1 (3 rows are income)       [single] -> 1 row, total 3 (the total counts all matching rows)
+    P1  page 1                                                 [single] -> rows 1 and 2, total 5
+    P2  page 2                                                 [single] -> rows 3 and 4, total 5
+    P3  page 3                                                 [single] -> row 5 only, total 5
+    P4  page 4 (past the end)                                  [single] -> empty list, total still 5
+    P5  type filter + page 1, size 1 (3 rows are income)       [single] -> 1 row, total 3 (the total counts all matching rows)
 
   Category: Everything together
-    C1  type + category + range + keyword + sort amount asc + page 1, size 1   [single]
+    C1  type + category + range + keyword + sort amount asc + page 2, size 1   [single]
 ```
 
 Extra checks:
@@ -316,6 +343,84 @@ The delete is done with plain SQL (`DELETE FROM users WHERE id = ?`), because th
 
 Frames: **1**
 
+### 2.8 Count
+
+Every frame uses the typical value of the categories it does not mention: no filter.
+
+```
+Environment: Transactions table
+  Category: Rows of this user
+    N1  none (the other user has rows)                         -> 0
+    N2  one income and two expense rows, and the other user has rows too   [property hasRows]  -> 3 (the other user's rows are not counted)
+
+Parameter: filter
+  Category: Type and category
+    F2  income                                                 [single] [if hasRows]  -> only the income rows
+    F5  a category id, used by some of this user's rows        [single] [if hasRows]  -> only the rows of that category
+  Category: Date range (rows on 3 Jan, 15 Jan, 31 Jan and 1 Feb)
+    D1  from 15 Jan and to 31 Jan                              [single]  -> 2 (both days included)
+  Category: Keyword
+    K2  matches a note, in another case                        [single]  (the other user's row with the same note is not counted)
+    K3  matches only the category name                         [single]
+    K4  "50%" (a percent sign)                                 [single] -> counts "50% off", not "500 off"
+  Category: Everything together
+    C1  type + category + range + keyword                      [single]
+```
+
+Extra check: for every filter above, the number equals the number of rows that `Stream` gives for the same filter.
+
+Frames: N1, N2, F2, F5, D1, K2, K3, K4, C1 = **9**
+
+### 2.9 Stream
+
+Every frame uses the typical value of the categories it does not mention: no filter, default sort (`date`, newest first), a limit large enough for all the rows. A helper collects the rows given to `yield`.
+
+```
+Environment: Transactions table
+  Category: Rows of this user
+    R1  none (the other user has rows)                         -> `yield` never called, no error
+    R2  one income and two expense rows on different days, and the other user has rows too   [property hasRows]
+        (the order of `created_at` is the opposite of the order of `date`, to show that the day decides)
+        -> only this user's 3 rows, newest `date` first
+
+Parameter: filter
+  Category: Type and category
+    F2  income                                                 [single] [if hasRows]  -> only income
+    F5  a category id, used by some of this user's rows        [single] [if hasRows]  -> only the rows of that category
+  Category: Date range (rows on 3 Jan, 15 Jan, 31 Jan and 1 Feb)
+    D1  from 15 Jan and to 31 Jan                              [single]  -> 15 Jan and 31 Jan, newest first
+  Category: Keyword
+    K2  matches a note, in another case                        [single]
+    K3  matches only the category name                         [single]
+    K4  "50%" (a percent sign)                                 [single] -> finds "50% off", not "500 off"
+  Category: Sorting
+    S2  date, asc                                              [single] -> oldest day first (ties: newest recorded first)
+    S4  amount, asc                                            [single]
+    S5  amount, asc, two rows with the same amount on different days   [single] -> the newer day first
+  Category: Everything together
+    C1  type + category + range + keyword + sort amount asc    [single]
+
+Parameter: limit
+  Category: Limit
+    L1  smaller than the number of rows (2 of 3)               [single] -> the first 2 rows of the order, not more
+
+Environment: The row's category
+  Category: Category state
+    A2  a row whose category is archived                       [single] -> still given, with is_archived true
+
+Parameter: yield and context
+  Category: Behaviour of the caller
+    Y1  yield returns an error on the 2nd row                  [error] -> Stream returns that same error, yield was called 2 times only
+    Q1  the context is already cancelled                       [error] [single] -> an error that matches context.Canceled, yield never called
+```
+
+Extra checks:
+- **R2:** the rows have all the fields stored (`id`, `amount`, `type`, `date` text, `note`, `created_at`, category `id` and `name`), the same as `List` gives.
+- **C1:** the number of rows equals `Count` for the same filter.
+- **Every filter frame:** no row of the other user is given.
+
+Frames: R1, R2, F2, F5, D1, K2, K3, K4, S2, S4, S5, C1, L1, A2, Y1, Q1 = **16**
+
 ---
 
 ## 3. Frame count
@@ -329,4 +434,6 @@ Frames: **1**
 | Delete | 3 |
 | Summary | 12 |
 | Schema rule (cascade) | 1 |
-| **Total** | **67** |
+| Count | 9 |
+| Stream | 16 |
+| **Total** | **92** |

@@ -190,12 +190,15 @@ paths:
         - name: page
           in: query
           required: false
-          description: Page number, counted from 0 (the first page is 0).
+          description: >-
+            Page number, counted from 1 (the first page is 1). A number below 1
+            (such as 0) is rejected with 400. A page past the last one is not an
+            error. It returns an empty `items` list.
           schema:
             type: integer
-            minimum: 0
+            minimum: 1
             maximum: 1000000
-            default: 0
+            default: 1
         - name: size
           in: query
           required: false
@@ -297,6 +300,121 @@ paths:
                 $ref: "#/components/schemas/Summary"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /transactions/export:
+    get:
+      tags: [transactions]
+      summary: Download your transactions as a CSV file
+      description: >-
+        Gives every transaction of yours that matches the filters, as a CSV file
+        (the same filters as the list, but there is no paging, so `page` and
+        `size` are ignored). The file starts with a UTF-8 byte order mark (so
+        Excel shows non-English text correctly), then the header row
+        `date,type,category,amount,note`, then one line per transaction.
+        Amounts are decimal numbers (`12.50`, not `1250`). A text that starts
+        with `=`, `+`, `-`, `@`, a tab or a carriage return gets a `'` in front,
+        so a spreadsheet does not run it as a formula. The rows are sent as they
+        are read, so a big export does not fill the server's memory. At most
+        100,000 transactions can be exported at once. With more, narrow the
+        filters.
+      parameters:
+        - name: type
+          in: query
+          required: false
+          description: Only export this type. Omit (or leave empty) for all.
+          schema:
+            $ref: "#/components/schemas/TransactionType"
+        - name: category_id
+          in: query
+          required: false
+          description: Only export transactions of this category (archived categories work too).
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: from
+          in: query
+          required: false
+          description: Only transactions on or after this day (the day itself is included). Omit or leave empty for no limit.
+          schema:
+            type: string
+            format: date
+            example: "2026-01-01"
+        - name: to
+          in: query
+          required: false
+          description: Only transactions on or before this day (the day itself is included). Must not be before `from`. Omit or leave empty for no limit.
+          schema:
+            type: string
+            format: date
+            example: "2026-01-31"
+        - name: keyword
+          in: query
+          required: false
+          description: Search text. Exports transactions whose note or category name contains it (not case-sensitive; `%` and `_` are normal characters). Spaces at the start and end are ignored. At most 100 characters.
+          schema:
+            type: string
+            maxLength: 100
+            example: taxi
+        - name: sort
+          in: query
+          required: false
+          description: What to sort by. Ties are broken by the most recently recorded first.
+          schema:
+            type: string
+            enum: [date, amount]
+            default: date
+        - name: order
+          in: query
+          required: false
+          description: Sort direction.
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        "200":
+          description: The CSV file. With no matching transaction it has only the header row.
+          headers:
+            Content-Disposition:
+              description: Makes the browser download the file. The name has the day of the request (UTC).
+              schema:
+                type: string
+                example: attachment; filename="transactions-2026-03-15.csv"
+            Cache-Control:
+              description: The file is private, so it must not be stored by caches.
+              schema:
+                type: string
+                example: no-store
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                date,type,category,amount,note
+                2026-03-15,expense,Food,12.50,"lunch, with team"
+                2026-03-01,income,Salary,2500.00,
+        "400":
+          description: >-
+            A filter value is not valid (the same messages as the list), or more
+            than 100,000 transactions match, so the file would be too big.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                badFilter:
+                  summary: A filter value is not valid
+                  value:
+                    error: from must not be after to
+                tooManyRows:
+                  summary: Too many transactions match
+                  value:
+                    error: too many rows to export (max 100000), narrow the filters
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -652,7 +770,7 @@ components:
             $ref: "#/components/schemas/Transaction"
         page:
           type: integer
-          description: This page's number (starts at 0).
+          description: This page's number (starts at 1).
         size:
           type: integer
           description: The page size used.

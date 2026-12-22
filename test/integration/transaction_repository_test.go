@@ -325,7 +325,7 @@ func TestTransactionRepo_List_NoRows(t *testing.T) { // R1
 	seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
 	repo := repositories.NewTransactionRepository(testDB)
 
-	got, total, err := repo.List(context.Background(), me, entities.ListFilter{Size: allRows})
+	got, total, err := repo.List(context.Background(), me, entities.ListFilter{Page: 1, Size: allRows})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -345,7 +345,7 @@ func TestTransactionRepo_List_NoFilter(t *testing.T) { // R2 x X2 x F1
 	income, oldExpense, newExpense := seedListRows(t, me, other)
 	repo := repositories.NewTransactionRepository(testDB)
 
-	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Size: allRows})
+	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Page: 1, Size: allRows})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -363,7 +363,7 @@ func TestTransactionRepo_List_FilterIncome(t *testing.T) { // R2 x X2 x F2
 	income, _, _ := seedListRows(t, me, other)
 	repo := repositories.NewTransactionRepository(testDB)
 
-	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Type: entities.Income, Size: allRows})
+	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Type: entities.Income, Page: 1, Size: allRows})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -380,7 +380,7 @@ func TestTransactionRepo_List_FilterExpense(t *testing.T) { // R2 x X2 x F3
 	_, oldExpense, newExpense := seedListRows(t, me, other)
 	repo := repositories.NewTransactionRepository(testDB)
 
-	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Type: entities.Expense, Size: allRows})
+	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Type: entities.Expense, Page: 1, Size: allRows})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -403,7 +403,7 @@ func TestTransactionRepo_List_FilterCategory(t *testing.T) { // R2 x X2 x F5
 	seedTransaction(t, other, sampleTransactionInput(), hoursAgo(1))
 	repo := repositories.NewTransactionRepository(testDB)
 
-	got, _, err := repo.List(context.Background(), me, entities.ListFilter{CategoryID: gym, Size: allRows})
+	got, _, err := repo.List(context.Background(), me, entities.ListFilter{CategoryID: gym, Page: 1, Size: allRows})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -422,7 +422,7 @@ func TestTransactionRepo_List_SameSecondHigherIDFirst(t *testing.T) { // R3
 	third := seedTransaction(t, me, sampleTransactionInput(), sameTime)
 	repo := repositories.NewTransactionRepository(testDB)
 
-	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Size: allRows})
+	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Page: 1, Size: allRows})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -441,7 +441,7 @@ func TestTransactionRepo_List_FilterWithNoMatch(t *testing.T) { // F4
 	seedTransaction(t, me, exp, hoursAgo(1))
 	repo := repositories.NewTransactionRepository(testDB)
 
-	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Type: entities.Income, Size: allRows})
+	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Type: entities.Income, Page: 1, Size: allRows})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -474,7 +474,7 @@ func TestTransactionRepo_List_SameDayLaterRecordedFirst(t *testing.T) { // R4
 	earlier := seedRow(t, me, entities.Expense, "2026-03-15", 100, "", 0, hoursAgo(3))
 	repo := repositories.NewTransactionRepository(testDB)
 
-	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Size: allRows})
+	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Page: 1, Size: allRows})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -506,7 +506,7 @@ func TestTransactionRepo_List_DateRange(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, total, err := repo.List(context.Background(), me, entities.ListFilter{From: tc.from, To: tc.to, Size: allRows})
+			got, total, err := repo.List(context.Background(), me, entities.ListFilter{From: tc.from, To: tc.to, Page: 1, Size: allRows})
 
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -559,7 +559,7 @@ func TestTransactionRepo_List_Keyword(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, total, err := repo.List(context.Background(), me, entities.ListFilter{Keyword: tc.keyword, Size: allRows})
+			got, total, err := repo.List(context.Background(), me, entities.ListFilter{Keyword: tc.keyword, Page: 1, Size: allRows})
 
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -596,7 +596,7 @@ func TestTransactionRepo_List_Sorting(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.filter.Size = allRows
+			tc.filter.Page, tc.filter.Size = 1, allRows
 
 			got, _, err := repo.List(context.Background(), me, tc.filter)
 
@@ -619,7 +619,7 @@ func TestTransactionRepo_List_SameAmountNewerDayFirst(t *testing.T) { // S5
 	smaller := seedRow(t, me, entities.Expense, "2026-01-15", 100, "", 0, hoursAgo(2))
 	repo := repositories.NewTransactionRepository(testDB)
 
-	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Sort: entities.SortByAmount, Order: entities.Asc, Size: allRows})
+	got, _, err := repo.List(context.Background(), me, entities.ListFilter{Sort: entities.SortByAmount, Order: entities.Asc, Page: 1, Size: allRows})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -647,11 +647,11 @@ func TestTransactionRepo_List_Paging(t *testing.T) {
 		want      []int64
 		wantTotal int
 	}{
-		{name: "P1 page 0", filter: entities.ListFilter{Page: 0, Size: 2}, want: []int64{r1, r2}, wantTotal: 5},
-		{name: "P2 page 1", filter: entities.ListFilter{Page: 1, Size: 2}, want: []int64{r3, r4}, wantTotal: 5},
-		{name: "P3 page 2 (the last, one row)", filter: entities.ListFilter{Page: 2, Size: 2}, want: []int64{r5}, wantTotal: 5},
-		{name: "P4 page 3 (past the end)", filter: entities.ListFilter{Page: 3, Size: 2}, want: []int64{}, wantTotal: 5},
-		{name: "P5 type filter: the total counts all the matching rows", filter: entities.ListFilter{Type: entities.Income, Page: 0, Size: 1}, want: []int64{r1}, wantTotal: 3},
+		{name: "P1 page 1", filter: entities.ListFilter{Page: 1, Size: 2}, want: []int64{r1, r2}, wantTotal: 5},
+		{name: "P2 page 2", filter: entities.ListFilter{Page: 2, Size: 2}, want: []int64{r3, r4}, wantTotal: 5},
+		{name: "P3 page 3 (the last, one row)", filter: entities.ListFilter{Page: 3, Size: 2}, want: []int64{r5}, wantTotal: 5},
+		{name: "P4 page 4 (past the end)", filter: entities.ListFilter{Page: 4, Size: 2}, want: []int64{}, wantTotal: 5},
+		{name: "P5 type filter: the total counts all the matching rows", filter: entities.ListFilter{Type: entities.Income, Page: 1, Size: 1}, want: []int64{r1}, wantTotal: 3},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -690,13 +690,13 @@ func TestTransactionRepo_List_AllFiltersTogether(t *testing.T) { // C1
 
 	got, total, err := repo.List(context.Background(), me, entities.ListFilter{
 		Type: entities.Expense, CategoryID: gym, From: "2026-01-10", To: "2026-01-31", Keyword: "PASS",
-		Sort: entities.SortByAmount, Order: entities.Asc, Page: 1, Size: 1,
+		Sort: entities.SortByAmount, Order: entities.Asc, Page: 2, Size: 1,
 	})
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// the 3 matching rows by amount asc are 100 (31 Jan), 200 (20 Jan) and 300 (10 Jan). Page 1 of size 1 is the 20 Jan row.
+	// the 3 matching rows by amount asc are 100 (31 Jan), 200 (20 Jan) and 300 (10 Jan). Page 2 of size 1 is the 20 Jan row.
 	if want := []int64{jan20}; !slices.Equal(ids(got), want) {
 		t.Errorf("ids = %v, want %v", ids(got), want)
 	}

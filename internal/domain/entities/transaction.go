@@ -84,10 +84,21 @@ type ListFilter struct {
 	To         string // YYYY-MM-DD, last day included. Empty = no limit
 	Keyword    string // keyword to search
 
-	Page  int       // page start at 0
+	Page  int       // page start at 1
 	Size  int       // 0 = default size
 	Sort  SortField // empty = by date as default
 	Order SortOrder // default desc
+}
+
+// Filter and sorting of a CSV export.
+type ExportFilter struct {
+	Type       Type      // income or expense
+	CategoryID int64     // 0 = no filter
+	From       string    // YYYY-MM-DD, first day included. Empty = no limit
+	To         string    // YYYY-MM-DD, last day included. Empty = no limit
+	Keyword    string    // keyword to search
+	Sort       SortField // empty = by date as default
+	Order      SortOrder // default desc
 }
 
 type CategoryRef struct {

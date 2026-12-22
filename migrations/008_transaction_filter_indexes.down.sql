@@ -1,0 +1,2 @@
+DROP INDEX idx_transactions_user_category_date ON transactions;
+DROP INDEX idx_transactions_user_type_date ON transactions;

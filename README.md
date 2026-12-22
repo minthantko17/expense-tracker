@@ -8,6 +8,7 @@ A small REST API for tracking income and expenses, built with Go (`net/http`) an
 - Create, list, view, update and delete transactions (income or expense)
 - Every user only sees their own transactions
 - Page, sort and filter the transaction list: by type, category, a day range or a search word
+- Download your transactions as a CSV file, with the same filters as the list
 - Categories: built-in ones for everyone, plus your own custom ones
 - Summary of total income, total expense and balance, with a breakdown per category (optionally for a day range)
 - API docs for the endpoints with Swagger UI at `/docs`
@@ -17,7 +18,16 @@ Amounts are stored as integer **cents** (`1250` means `12.50`) to avoid rounding
 
 Every transaction has a `date`: the calendar day it belongs to (`YYYY-MM-DD`), chosen by the client. It has no time and no time zone, so client sends the user's own local day. `created_at` is only the moment the row was recorded (UTC). The list is ordered by `date`, newest first.
 
-`GET /transactions` returns one page: `{items, page, size, total, total_pages, is_first, is_last}`. Pages start at 0 (Client side need to manage first page as 1-based page number). Query: `page` (default 0), `size` (default 20, max 100), `sort=date|amount` (default `date`), `order=asc|desc` (default `desc`), plus `type`, `category_id` and a day range `from` / `to` (`YYYY-MM-DD`, both days are inclusive, each optional), and a search text `keyword` (looks for keywords from note and the category name, not case-sensitive). When rows tie, the most recently recorded is listed first.
+`GET /transactions` returns one page: `{items, page, size, total, total_pages, is_first, is_last}`. 
+Pages start at 1 (`page=1` is the first page, and `page=0` or lower is rejected with 400). A page past the last one is not an error: it returns an empty `items` list.
+Query: `page` (default 1), `size` (default 20, max 100), `sort=date|amount` (default `date`), `order=asc|desc` (default `desc`), plus `type`, `category_id` and a day range `from` / `to` (`YYYY-MM-DD`, both days are inclusive, each optional), and a search text `keyword` (looks for keywords from note and the category name, not case-sensitive). When rows tie, the most recently recorded is listed first.
+
+`GET /transactions/export` downloads your transactions as a CSV file with the columns `date,type,category,amount,note`. It takes the same filters as the list (`type`, `category_id`, `from`, `to`, `keyword`, `sort`, `order`), but there is no paging: `page` and `size` are ignored and every matching row is in the file.
+- Amounts are written as decimals (`12.50`, not `1250`).
+- The file starts with a UTF-8 byte order mark, so Excel shows non-English notes correctly.
+- A note or category name that starts with `=`, `+`, `-` or `@` gets a `'` in front, so a spreadsheet does not run it as a formula.
+- The rows are streamed from the database, not loaded all at once. More than 100,000 matching rows is refused with `400` (`too many rows to export (max 100000), narrow the filters`).
+- The file is named `transactions-<today's date, UTC>.csv`.
 
 Every transaction has a category of its own type (income or expense). Built-in categories are shared by everyone, and users can add their own categories. Deleting a category that has transactions archives it instead of removing it, and it can be restored. (So, old transaction with deleted category will point to the deleted category. User can edit that linked category manually if needed)
 
@@ -116,6 +126,7 @@ Send the access token as `Authorization: Bearer <access_token>` on every route m
 | PUT | `/transactions/{id}` | token | Update a transaction | |
 | DELETE | `/transactions/{id}` | token | Delete a transaction | |
 | GET | `/transactions/summary` | token | Total income, total expense, balance, and a breakdown per category | `from`, `to` |
+| GET | `/transactions/export` | token | Download your transactions as a CSV file (the same filters as the list, no paging) | `type`, `category_id`, `from`, `to`, `keyword`, `sort`, `order` |
 | GET | `/categories` | token | List built-in and your own categories | `type`, `include_archived` |
 | POST | `/categories` | token | Create a custom category | |
 | PATCH | `/categories/{id}` | token | Rename a custom category | |
@@ -199,7 +210,7 @@ make test-integration   # integration tests (needs Docker running)
 
 | Kind | Where | What it checks |
 |---|---|---|
-| Unit | `internal/src/services/`, `internal/domain/entities/` | business rules, with fake repositories, and the page numbers |
+| Unit | `internal/src/services/`, `internal/src/gateways/`, `internal/domain/entities/` | business rules, with fake repositories, the page numbers, and the CSV file writer |
 | Integration: database | `test/integration/*_repository_test.go` | the real SQL on a real MySQL 8.4 |
 | Integration: API | `test/integration/api_*_test.go` | real HTTP requests to the whole app, including invalid input, missing or bad tokens, and other users' records |
 
