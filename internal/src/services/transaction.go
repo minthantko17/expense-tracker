@@ -11,10 +11,11 @@ import (
 )
 
 const (
-	defaultPageSize  = 20
-	maxPageSize      = 100
-	maxPage          = 1_000_000 // keeps page*size far from overflowing, and refuses absurd offsets
-	maxKeywordLength = 100       // search keyword max length
+	defaultPageSize      = 20
+	maxPageSize          = 100
+	maxPage              = 1_000_000 // keeps page*size far from overflowing, and refuses absurd offsets
+	maxKeywordLength     = 100       // search keyword max length
+	defaultMaxExportRows = 100_000   // most rows one CSV export may contain
 )
 
 type transactionRepository interface {
@@ -24,22 +25,38 @@ type transactionRepository interface {
 	Update(ctx context.Context, userID int64, id int64, in entities.Input) (entities.Transaction, error)
 	Delete(ctx context.Context, userID int64, id int64) error
 	Summary(ctx context.Context, userID int64, filter entities.SummaryFilter) (entities.Summary, error)
+	Count(ctx context.Context, userID int64, filter entities.ExportFilter) (int, error)
+	Stream(ctx context.Context, userID int64, filter entities.ExportFilter, limit int, yield func(entities.Transaction) error) error
 }
 
 type categoryGetter interface {
 	GetByID(ctx context.Context, userID, id int64) (entities.Category, error)
 }
 
-type TransactionService struct {
-	repo       transactionRepository
-	categories categoryGetter
+// For setting optional param
+type Option func(*TransactionService)
+
+// Set the most rows one export can contain (default 100,000) (for testing)
+func WithMaxExportRows(n int) Option {
+	return func(s *TransactionService) { s.maxExportRows = n }
 }
 
-func NewTransactionService(repo transactionRepository, categories categoryGetter) *TransactionService {
-	return &TransactionService{
-		repo:       repo,
-		categories: categories,
+type TransactionService struct {
+	repo          transactionRepository
+	categories    categoryGetter
+	maxExportRows int
+}
+
+func NewTransactionService(repo transactionRepository, categories categoryGetter, opts ...Option) *TransactionService {
+	s := &TransactionService{
+		repo:          repo,
+		categories:    categories,
+		maxExportRows: defaultMaxExportRows,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 func (s *TransactionService) Create(ctx context.Context, userID int64, in entities.Input) (entities.Transaction, error) {
@@ -79,6 +96,41 @@ func (s *TransactionService) List(ctx context.Context, userID int64, filter enti
 	}
 
 	return entities.NewPage[entities.Transaction](items, filter.Page, filter.Size, total), nil
+}
+
+func (s *TransactionService) Export(
+	ctx context.Context,
+	userID int64,
+	filter entities.ExportFilter,
+	yield func(entities.Transaction) error,
+) error {
+	if filter.Type != "" && !filter.Type.IsValid() {
+		return &entities.ValidationError{Message: "type must be 'income' or 'expense'"}
+	}
+	if err := checkDateRange(filter.From, filter.To); err != nil {
+		return err
+	}
+	filter.Keyword = strings.TrimSpace(filter.Keyword)
+	if err := checkKeyword(filter.Keyword); err != nil {
+		return err
+	}
+	filter, err := normalizeExportFilter(filter) // set and verify default for sort and order
+	if err != nil {
+		return err
+	}
+
+	// check for row count limit
+	total, err := s.repo.Count(ctx, userID, filter)
+	if err != nil {
+		return err
+	}
+	if total > s.maxExportRows {
+		return &entities.ValidationError{
+			Message: fmt.Sprintf("too many rows to export (max %d), narrow the filters", s.maxExportRows),
+		}
+	}
+
+	return s.repo.Stream(ctx, userID, filter, s.maxExportRows, yield)
 }
 
 func (s *TransactionService) GetByID(ctx context.Context, userID int64, id int64) (entities.Transaction, error) {
@@ -217,4 +269,20 @@ func normalizeListFilter(f entities.ListFilter) (entities.ListFilter, error) {
 		return f, &entities.ValidationError{Message: "order must be 'asc' or 'desc'"}
 	}
 	return f, nil
+}
+
+func normalizeExportFilter(filter entities.ExportFilter) (entities.ExportFilter, error) {
+	if filter.Sort == "" {
+		filter.Sort = entities.SortByDate
+	}
+	if filter.Order == "" {
+		filter.Order = entities.Desc
+	}
+	switch {
+	case !filter.Sort.IsValid():
+		return filter, &entities.ValidationError{Message: "sort must be 'date' or 'amount'"}
+	case !filter.Order.IsValid():
+		return filter, &entities.ValidationError{Message: "order must be 'asc' or 'desc'"}
+	}
+	return filter, nil
 }

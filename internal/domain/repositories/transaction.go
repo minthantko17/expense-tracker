@@ -95,7 +95,7 @@ func (r *TransactionRepository) List(
 	}
 
 	// rows for this page
-	query := transactionSelect + where + ` ORDER BY ` + orderBy(filter) + ` LIMIT ? OFFSET ?`
+	query := transactionSelect + where + ` ORDER BY ` + listOrderBy(filter) + ` LIMIT ? OFFSET ?`
 	args = append(args, filter.Size, (filter.Page-1)*filter.Size)
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
@@ -213,11 +213,55 @@ func (r *TransactionRepository) Summary(ctx context.Context, userID int64, filte
 	return summary, nil
 }
 
+// How many rows match the filter for the export
+func (r *TransactionRepository) Count(ctx context.Context, userID int64, filter entities.ExportFilter) (int, error) {
+	where, args := exportWhere(userID, filter)
+
+	var total int
+	err := r.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM transactions t JOIN categories c ON c.id = t.category_id`+where,
+		args...,
+	).Scan(&total)
+	return total, err
+}
+
+// Reads matching rows one at a time and gives each one to yield. Nothing is collected in memory.
+// NOTE: the first error from yield stop the reading
+func (r *TransactionRepository) Stream(
+	ctx context.Context,
+	userID int64,
+	filter entities.ExportFilter,
+	limit int,
+	yield func(entities.Transaction) error,
+) error {
+	where, args := exportWhere(userID, filter)
+	query := transactionSelect + where + ` ORDER BY ` + exportOrderBy(filter) + ` LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		t, err := scanTransaction(rows)
+		if err != nil {
+			return err
+		}
+		if err := yield(t); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // --- helper ---
 
 // Builds value for ORDER BY of the list.
 // Most recent value come first for tie cases.
-func orderBy(f entities.ListFilter) string {
+func listOrderBy(f entities.ListFilter) string {
 	dir := "DESC" // default desc
 	if f.Order == entities.Asc {
 		dir = "ASC"
@@ -227,6 +271,46 @@ func orderBy(f entities.ListFilter) string {
 	}
 
 	return "t.date " + dir + ", t.created_at DESC, t.id DESC"
+}
+
+// Buuild value for ORDER BY of the export (rn same as list tho)
+func exportOrderBy(f entities.ExportFilter) string {
+	dir := "DESC"
+	if f.Order == entities.Asc {
+		dir = "ASC"
+	}
+	if f.Sort == entities.SortByAmount {
+		return "t.amount " + dir + ", t.date DESC, t.created_at DESC, t.id DESC"
+	}
+	return "t.date " + dir + ", t.created_at DESC, t.id DESC"
+}
+
+// Reusable WHERE clause for export
+func exportWhere(userID int64, filter entities.ExportFilter) (string, []any) {
+	where := ` WHERE t.user_id = ?`
+	args := []any{userID}
+	if filter.Type != "" {
+		where += ` AND t.type = ?`
+		args = append(args, filter.Type)
+	}
+	if filter.CategoryID != 0 {
+		where += ` AND t.category_id = ?`
+		args = append(args, filter.CategoryID)
+	}
+	if filter.From != "" {
+		where += ` AND t.date >= ?`
+		args = append(args, filter.From)
+	}
+	if filter.To != "" {
+		where += ` AND t.date <= ?`
+		args = append(args, filter.To)
+	}
+	if filter.Keyword != "" {
+		where += ` AND (t.note LIKE ? OR c.name LIKE ?)`
+		pattern := likePattern(filter.Keyword)
+		args = append(args, pattern, pattern)
+	}
+	return where, args
 }
 
 // Turns user's keyword into LIKE pattern that finds it anywhere in the text.

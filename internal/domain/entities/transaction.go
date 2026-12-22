@@ -90,6 +90,17 @@ type ListFilter struct {
 	Order SortOrder // default desc
 }
 
+// Filter and sorting of a CSV export.
+type ExportFilter struct {
+	Type       Type      // income or expense
+	CategoryID int64     // 0 = no filter
+	From       string    // YYYY-MM-DD, first day included. Empty = no limit
+	To         string    // YYYY-MM-DD, last day included. Empty = no limit
+	Keyword    string    // keyword to search
+	Sort       SortField // empty = by date as default
+	Order      SortOrder // default desc
+}
+
 type CategoryRef struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
