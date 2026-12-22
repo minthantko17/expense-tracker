@@ -31,9 +31,9 @@ func getTransactionsWithHeader(t *testing.T, header string) *httptest.ResponseRe
 	return rec
 }
 
-// TestAPI Guard: 17 frames
+// TestAPI Guard: 18 frames
 
-func TestAPI_Guard_NoHeaderOnEveryRoute(t *testing.T) { // T2 x Q1..Q11
+func TestAPI_Guard_NoHeaderOnEveryRoute(t *testing.T) { // T2 x Q1..Q12
 	routes := []struct {
 		name   string
 		method string
@@ -51,6 +51,7 @@ func TestAPI_Guard_NoHeaderOnEveryRoute(t *testing.T) { // T2 x Q1..Q11
 		{"Q9_PATCH_categories_id", http.MethodPatch, "/categories/1", entities.CategoryUpdateInput{Name: "Gym"}},
 		{"Q10_DELETE_categories_id", http.MethodDelete, "/categories/1", nil},
 		{"Q11_POST_categories_id_restore", http.MethodPost, "/categories/1/restore", nil},
+		{"Q12_GET_transactions_export", http.MethodGet, "/transactions/export", nil},
 	}
 	for _, r := range routes {
 		t.Run(r.name, func(t *testing.T) {

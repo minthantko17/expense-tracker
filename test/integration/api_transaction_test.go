@@ -220,8 +220,8 @@ func TestAPI_ListTransactions(t *testing.T) { // L2 x Y1, Y2
 				t.Errorf("ids = %v, want %v", got, c.want)
 			}
 			// the defaults, and the total counts the rows that match
-			if page.Page != 0 || page.Size != 20 || page.Total != len(c.want) || page.TotalPages != 1 || !page.IsFirst || !page.IsLast {
-				t.Errorf("page numbers = %+v, want page 0, size 20, total %d, 1 page, first and last", page, len(c.want))
+			if page.Page != 1 || page.Size != 20 || page.Total != len(c.want) || page.TotalPages != 1 || !page.IsFirst || !page.IsLast {
+				t.Errorf("page numbers = %+v, want page 1, size 20, total %d, 1 page, first and last", page, len(c.want))
 			}
 		})
 	}
@@ -274,22 +274,23 @@ func TestAPI_ListTransactions_Paging(t *testing.T) { // P1
 		rows = append(rows, seedRow(t, callerID, entities.Expense, "2026-03-0"+strconv.Itoa(day), 100, "", 0, hoursAgo(1)))
 	}
 
-	page := getPage(t, token, "/transactions?page=1&size=2")
+	page := getPage(t, token, "/transactions?page=2&size=2")
 
 	if got, want := ids(page.Items), rows[2:4]; !slices.Equal(got, want) {
 		t.Errorf("ids = %v, want %v", got, want)
 	}
-	if page.Page != 1 || page.Size != 2 || page.Total != 5 || page.TotalPages != 3 || page.IsFirst || page.IsLast {
-		t.Errorf("page numbers = %+v, want page 1, size 2, total 5, 3 pages, not first, not last", page)
+	if page.Page != 2 || page.Size != 2 || page.Total != 5 || page.TotalPages != 3 || page.IsFirst || page.IsLast {
+		t.Errorf("page numbers = %+v, want page 2, size 2, total 5, 3 pages, not first, not last", page)
 	}
 }
 
-// P2 to P4, S2, S3, D2, D3, W2: a bad query value is a 400 with the message
+// P2 to P5, S2, S3, D2, D3, W2: a bad query value is a 400 with the message
 func TestAPI_ListTransactions_BadQuery(t *testing.T) {
 	cases := []struct{ name, query, message string }{
 		{"P2_PageNotANumber", "page=abc", "invalid page"},
 		{"P3_SizeNotANumber", "size=abc", "invalid size"},
 		{"P4_SizeTooLarge", "size=101", "size must be between 1 and 100"},
+		{"P5_PageZero", "page=0", "page must be between 1 and 1000000"},
 		{"S2_UnknownSort", "sort=name", "sort must be 'date' or 'amount'"},
 		{"S3_UnknownOrder", "order=up", "order must be 'asc' or 'desc'"},
 		{"D2_FromNotADay", "from=2026-1-5", "from must be a real day in the form YYYY-MM-DD"},

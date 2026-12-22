@@ -28,6 +28,7 @@ func (g *Gateway) Handler() http.Handler {
 	// transactions
 	mux.Handle("POST /transactions", protect(g.createTransaction))
 	mux.Handle("GET /transactions", protect(g.listTransactions))
+	mux.Handle("GET /transactions/export", protect(g.exportTransactions))
 	mux.Handle("GET /transactions/summary", protect(g.transactionSummary))
 	mux.Handle("GET /transactions/{id}", protect(g.getTransaction))
 	mux.Handle("PUT /transactions/{id}", protect(g.updateTransaction))

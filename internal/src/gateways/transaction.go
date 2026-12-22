@@ -35,6 +35,7 @@ func (g *Gateway) listTransactions(w http.ResponseWriter, r *http.Request) {
 	// filters
 	q := r.URL.Query()
 	filter := entities.ListFilter{
+		Page:    1,                            // default page number
 		Type:    entities.Type(q.Get("type")), // like type casting
 		From:    q.Get("from"),
 		To:      q.Get("to"),
@@ -154,8 +155,8 @@ func parseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-// optionalInt reads a whole-number query parameter. An empty value is fine (dst is left as it is).
-// If it is not a number, the 400 is written here and false is returned, so the handler can stop.
+// Reads a whole-number query parameter. If it is not a number, the 400 is written here and false is returned, so the handler can stop.
+// An empty value is fine (destination is left as it is).
 func optionalInt(w http.ResponseWriter, value, name string, dst *int) bool {
 	if value == "" {
 		return true

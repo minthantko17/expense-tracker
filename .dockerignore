@@ -1,0 +1,20 @@
+# not needed to build the image (a smaller and faster build context)
+.git
+.github
+.gitignore
+bin/
+coverage.out
+
+# secrets: the container gets its values from compose, never from a file inside the image
+.env
+
+# tests, specs and docs for people (docs/ is NOT ignored: the API embeds it)
+test/
+test-spec/
+*.md
+temp.md
+
+# the Docker files themselves
+Dockerfile
+.dockerignore
+docker-compose.yml

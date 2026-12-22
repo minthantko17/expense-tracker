@@ -8,16 +8,30 @@ A small REST API for tracking income and expenses, built with Go (`net/http`) an
 - Create, list, view, update and delete transactions (income or expense)
 - Every user only sees their own transactions
 - Page, sort and filter the transaction list: by type, category, a day range or a search word
+- Download your transactions as a CSV file, with the same filters as the list
 - Categories: built-in ones for everyone, plus your own custom ones
 - Summary of total income, total expense and balance, with a breakdown per category (optionally for a day range)
 - API docs for the endpoints with Swagger UI at `/docs`
 
 #### Notes:
-Amounts are stored as integer **cents** (`1250` means `12.50`) to avoid rounding errors.
+Amounts are stored as integer **cents** in API (`1250` means `12.50`) to avoid rounding errors.
+Exceptionally, Amounts are returned as decimal cents (e.g. 12.50) when export as csv from `GET /transactions/export`
 
-Every transaction has a `date`: the calendar day it belongs to (`YYYY-MM-DD`), chosen by the client. It has no time and no time zone, so client sends the user's own local day. `created_at` is only the moment the row was recorded (UTC). The list is ordered by `date`, newest first.
+Every transaction has a `date`: the calendar day it belongs to (`YYYY-MM-DD`). 
+It has no time and no time zone, so client sends the user's own local day. 
+`created_at` is only the moment the row was recorded (UTC). The list is ordered by `date`, newest first.
 
-`GET /transactions` returns one page: `{items, page, size, total, total_pages, is_first, is_last}`. Pages start at 0 (Client side need to manage first page as 1-based page number). Query: `page` (default 0), `size` (default 20, max 100), `sort=date|amount` (default `date`), `order=asc|desc` (default `desc`), plus `type`, `category_id` and a day range `from` / `to` (`YYYY-MM-DD`, both days are inclusive, each optional), and a search text `keyword` (looks for keywords from note and the category name, not case-sensitive). When rows tie, the most recently recorded is listed first.
+`GET /transactions` returns one page: `{items, page, size, total, total_pages, is_first, is_last}`. 
+Pages start at 1 (`page=1` is the first page, and `page=0` or lower is rejected with 400). A page past the last one is not an error: it returns an empty `items` list.
+Query: `page` (default 1), `size` (default 20, max 100), `sort=date|amount` (default `date`), `order=asc|desc` (default `desc`), plus `type`, `category_id` and a day range `from` / `to` (`YYYY-MM-DD`, both days are inclusive, each optional), and a search text `keyword` (looks for keywords from note and the category name, not case-sensitive). When rows tie, the most recently recorded is listed first.
+
+`GET /transactions/export` downloads your transactions as a CSV file with the columns `date,type,category,amount,note`. 
+- Filters includes `type`, `category_id`, `from`, `to`, `keyword`, `sort`, `order`
+- Amounts are written as decimals (`12.50`, not `1250`).
+- The file starts with a UTF-8 byte order mark, so Excel shows non-English notes correctly.
+- A note or category name that starts with `=`, `+`, `-` or `@` gets a `'` in front, so a spreadsheet does not run it as a formula.
+- The rows are streamed from the database, not loaded all at once. More than 100,000 matching rows is refused with `400` (`too many rows to export (max 100000), narrow the filters`).
+- The file is named `transactions-<today's date, UTC>.csv`.
 
 Every transaction has a category of its own type (income or expense). Built-in categories are shared by everyone, and users can add their own categories. Deleting a category that has transactions archives it instead of removing it, and it can be restored. (So, old transaction with deleted category will point to the deleted category. User can edit that linked category manually if needed)
 
@@ -25,8 +39,12 @@ Every transaction has a category of its own type (income or expense). Built-in c
 
 - Go 1.27 or newer (the version in `go.mod`)
 - Docker Desktop (for MySQL)
-- [golang-migrate](https://github.com/golang-migrate/migrate) CLI (`brew install golang-migrate`)
+- [golang-migrate](https://github.com/golang-migrate/migrate) CLI
+  - `go install -tags 'mysql' github.com/golang-migrate/migrate/v4/cmd/migrate@latest`
+  - (OR) `brew install golang-migrate`
 - `make` (optional, for the shortcuts below)
+  - Windows: `winget install --id ezwinports.make --exact` (then reopen the terminal; use Git Bash for `make help` and `make test-cover`)
+  - macOS: `xcode-select --install` (or `brew install make`)
 
 ## Getting started
 
@@ -46,6 +64,21 @@ make run
 # 5. (optional) add demo users and transactions, see "Demo data" below
 make db-seed
 ```
+
+## Getting started by running everything in Docker
+
+Instead of steps 2 to 4 above, one command starts MySQL, applies the migrations and runs the API in a container
+(you do not need Go or the `migrate` CLI for this, only Docker and the `.env` file from step 1):
+
+```bash
+make docker-up          # (OR) docker compose --profile app up -d --build
+curl localhost:8080/health
+make docker-logs        # follow the API logs
+make docker-down        # stop everything (the data is kept in the db_data volume)
+```
+
+- After changing the code, run `make docker-up` again: it rebuilds the image.
+- `migrate` puts `DB_PASSWORD` into a URL, so the password must not have characters like `@ : / ? #`.
 
 Example `.env`:
 
@@ -89,6 +122,9 @@ Then open the API docs at <http://localhost:8080/docs>.
 | `make tidy` | Clean up `go.mod` |
 | `make db-up` / `make db-down` | Start / stop MySQL |
 | `make db-reset` | Delete all DB data, recreate it and apply migrations |
+| `make docker-up` / `make docker-down` | Start / stop MySQL, migrations and the API in Docker |
+| `make docker-logs` | Follow the API logs in Docker |
+| `make docker-build` | Build only the API image |
 | `make db-seed` | Add demo users and transactions (empty database only) |
 | `make migrate-up` | Apply new migrations |
 | `make migrate-down` | Undo the last migration |
@@ -112,6 +148,7 @@ Send the access token as `Authorization: Bearer <access_token>` on every route m
 | PUT | `/transactions/{id}` | token | Update a transaction | |
 | DELETE | `/transactions/{id}` | token | Delete a transaction | |
 | GET | `/transactions/summary` | token | Total income, total expense, balance, and a breakdown per category | `from`, `to` |
+| GET | `/transactions/export` | token | Download your transactions as a CSV file (the same filters as the list, no paging) | `type`, `category_id`, `from`, `to`, `keyword`, `sort`, `order` |
 | GET | `/categories` | token | List built-in and your own categories | `type`, `include_archived` |
 | POST | `/categories` | token | Create a custom category | |
 | PATCH | `/categories/{id}` | token | Rename a custom category | |
@@ -158,6 +195,8 @@ If you change an endpoint, update that file and restart the server.
 ├── cmd/
 │   ├── api/                  main entry point: reads config, connects, starts server
 │   └── seed/                 adds seed-demo data to an empty database
+├── Dockerfile                builds the API image (multi-stage, small, non-root)
+├── docker-compose.yml        db, migrate and api (the last two with `--profile app`)
 ├── docs/                     openapi.yaml, index.html, docs.go (embeds them)
 ├── migrations/               numbered SQL files (NNN_name.up.sql / .down.sql)
 ├── test/
@@ -195,7 +234,7 @@ make test-integration   # integration tests (needs Docker running)
 
 | Kind | Where | What it checks |
 |---|---|---|
-| Unit | `internal/src/services/`, `internal/domain/entities/` | business rules, with fake repositories, and the page numbers |
+| Unit | `internal/src/services/`, `internal/src/gateways/`, `internal/domain/entities/` | business rules, with fake repositories, the page numbers, and the CSV file writer |
 | Integration: database | `test/integration/*_repository_test.go` | the real SQL on a real MySQL 8.4 |
 | Integration: API | `test/integration/api_*_test.go` | real HTTP requests to the whole app, including invalid input, missing or bad tokens, and other users' records |
 
