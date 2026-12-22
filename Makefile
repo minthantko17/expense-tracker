@@ -3,7 +3,7 @@ export
 
 DB_URL = mysql://$(DB_USER):$(DB_PASSWORD)@tcp($(DB_HOST):$(DB_PORT))/$(DB_NAME)
 
-.PHONY: help run build check test test-cover test-integration tidy db-up db-down db-reset db-seed migrate-up migrate-down migrate-version
+.PHONY: help run build check test test-cover test-integration tidy db-up db-down db-reset db-seed migrate-up migrate-down migrate-version docker-build docker-up docker-down docker-logs
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
@@ -47,6 +47,18 @@ db-reset: ## Delete volume, recreate db, apply migrations
 
 db-seed: ## Add demo users and transactions (empty database only, see cmd/seed)
 	go run ./cmd/seed
+
+docker-build: ## Build the API image
+	docker compose --profile app build api
+
+docker-up: ## Start database, migrations and API in Docker (build first if needed)
+	docker compose --profile app up -d --build
+
+docker-down: ## Stop everything started by docker-up (data is kept)
+	docker compose --profile app down
+
+docker-logs: ## Follow the API logs (Ctrl+C to leave)
+	docker compose logs -f api
 
 migrate-up: ## Apply all new migrations
 	migrate -path migrations -database "$(DB_URL)" up

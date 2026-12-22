@@ -14,15 +14,19 @@ A small REST API for tracking income and expenses, built with Go (`net/http`) an
 - API docs for the endpoints with Swagger UI at `/docs`
 
 #### Notes:
-Amounts are stored as integer **cents** (`1250` means `12.50`) to avoid rounding errors.
+Amounts are stored as integer **cents** in API (`1250` means `12.50`) to avoid rounding errors.
+Exceptionally, Amounts are returned as decimal cents (e.g. 12.50) when export as csv from `GET /transactions/export`
 
-Every transaction has a `date`: the calendar day it belongs to (`YYYY-MM-DD`), chosen by the client. It has no time and no time zone, so client sends the user's own local day. `created_at` is only the moment the row was recorded (UTC). The list is ordered by `date`, newest first.
+Every transaction has a `date`: the calendar day it belongs to (`YYYY-MM-DD`). 
+It has no time and no time zone, so client sends the user's own local day. 
+`created_at` is only the moment the row was recorded (UTC). The list is ordered by `date`, newest first.
 
 `GET /transactions` returns one page: `{items, page, size, total, total_pages, is_first, is_last}`. 
 Pages start at 1 (`page=1` is the first page, and `page=0` or lower is rejected with 400). A page past the last one is not an error: it returns an empty `items` list.
 Query: `page` (default 1), `size` (default 20, max 100), `sort=date|amount` (default `date`), `order=asc|desc` (default `desc`), plus `type`, `category_id` and a day range `from` / `to` (`YYYY-MM-DD`, both days are inclusive, each optional), and a search text `keyword` (looks for keywords from note and the category name, not case-sensitive). When rows tie, the most recently recorded is listed first.
 
-`GET /transactions/export` downloads your transactions as a CSV file with the columns `date,type,category,amount,note`. It takes the same filters as the list (`type`, `category_id`, `from`, `to`, `keyword`, `sort`, `order`), but there is no paging: `page` and `size` are ignored and every matching row is in the file.
+`GET /transactions/export` downloads your transactions as a CSV file with the columns `date,type,category,amount,note`. 
+- Filters includes `type`, `category_id`, `from`, `to`, `keyword`, `sort`, `order`
 - Amounts are written as decimals (`12.50`, not `1250`).
 - The file starts with a UTF-8 byte order mark, so Excel shows non-English notes correctly.
 - A note or category name that starts with `=`, `+`, `-` or `@` gets a `'` in front, so a spreadsheet does not run it as a formula.
@@ -60,6 +64,21 @@ make run
 # 5. (optional) add demo users and transactions, see "Demo data" below
 make db-seed
 ```
+
+## Getting started by running everything in Docker
+
+Instead of steps 2 to 4 above, one command starts MySQL, applies the migrations and runs the API in a container
+(you do not need Go or the `migrate` CLI for this, only Docker and the `.env` file from step 1):
+
+```bash
+make docker-up          # (OR) docker compose --profile app up -d --build
+curl localhost:8080/health
+make docker-logs        # follow the API logs
+make docker-down        # stop everything (the data is kept in the db_data volume)
+```
+
+- After changing the code, run `make docker-up` again: it rebuilds the image.
+- `migrate` puts `DB_PASSWORD` into a URL, so the password must not have characters like `@ : / ? #`.
 
 Example `.env`:
 
@@ -103,6 +122,9 @@ Then open the API docs at <http://localhost:8080/docs>.
 | `make tidy` | Clean up `go.mod` |
 | `make db-up` / `make db-down` | Start / stop MySQL |
 | `make db-reset` | Delete all DB data, recreate it and apply migrations |
+| `make docker-up` / `make docker-down` | Start / stop MySQL, migrations and the API in Docker |
+| `make docker-logs` | Follow the API logs in Docker |
+| `make docker-build` | Build only the API image |
 | `make db-seed` | Add demo users and transactions (empty database only) |
 | `make migrate-up` | Apply new migrations |
 | `make migrate-down` | Undo the last migration |
@@ -173,6 +195,8 @@ If you change an endpoint, update that file and restart the server.
 ├── cmd/
 │   ├── api/                  main entry point: reads config, connects, starts server
 │   └── seed/                 adds seed-demo data to an empty database
+├── Dockerfile                builds the API image (multi-stage, small, non-root)
+├── docker-compose.yml        db, migrate and api (the last two with `--profile app`)
 ├── docs/                     openapi.yaml, index.html, docs.go (embeds them)
 ├── migrations/               numbered SQL files (NNN_name.up.sql / .down.sql)
 ├── test/
